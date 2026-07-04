@@ -2,24 +2,36 @@ use macroquad::prelude::*;
 
 #[macroquad::main("cart")]
 async fn main() {
-    let mut cart_x = 400.0;
+    // cart state in metres
+    let mut x: f64 = 0.0;
+    let mut v: f64 = 0.0;
+    let cart_mass = 1.0;
+
     let angle = 10.0; // degrees from upright
     let pole_len = 150.0;
 
     loop {
+        let dt = get_frame_time() as f64;
+
+        let mut force = 0.0;
         if is_key_down(KeyCode::Left) {
-            cart_x -= 5.0;
+            force = -5.0;
         }
         if is_key_down(KeyCode::Right) {
-            cart_x += 5.0;
+            force = 5.0;
         }
+
+        let acc = force / cart_mass;
+        v += acc * dt;
+        x += v * dt;
 
         clear_background(BLACK);
 
         // ground
         draw_line(0.0, 500.0, 800.0, 500.0, 3.0, GRAY);
 
-        // cart
+        // cart (100 px per metre)
+        let cart_x = 400.0 + x as f32 * 100.0;
         draw_rectangle(cart_x - 45.0, 470.0, 90.0, 30.0, DARKGRAY);
 
         // pole
