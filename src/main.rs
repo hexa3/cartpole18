@@ -23,8 +23,8 @@ async fn main() {
         draw_rectangle(cart_x - 45.0, 470.0, 90.0, 30.0, DARKGRAY);
 
         // pole
-        let tip_x = cart_x + pole_len * f32::sin(angle);
-        let tip_y = 470.0 - pole_len * f32::cos(angle);
+        let tip_x = cart_x + pole_len * f32::sin(angle * 3.14159 / 180.0);
+        let tip_y = 470.0 - pole_len * f32::cos(angle * 3.14159 / 180.0);
         draw_line(cart_x, 470.0, tip_x, tip_y, 4.0, WHITE);
         draw_circle(tip_x, tip_y, 8.0, BLUE);
 
