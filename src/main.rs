@@ -7,8 +7,12 @@ async fn main() {
     let mut v: f64 = 0.0;
     let cart_mass = 1.0;
 
-    let angle = 10.0; // degrees from upright
-    let pole_len = 150.0;
+    // pendulum, angle from upright in radians
+    let mut th: f64 = 0.1;
+    let mut w: f64 = 0.0;
+    let m = 0.5;
+    let l = 1.5;
+    let g = 9.81;
 
     loop {
         let dt = get_frame_time() as f64;
@@ -21,9 +25,22 @@ async fn main() {
             force = 5.0;
         }
 
-        let acc = force / cart_mass;
-        v += acc * dt;
+        // equations of motion (point mass on massless rod)
+        // (M+m) xdd + m l cos(th) thdd = F + m l sin(th) w^2
+        // m l cos(th) xdd + m l^2 thdd = m g l sin(th)
+        let a11 = cart_mass + m;
+        let a12 = m * l * th.cos();
+        let a22 = m * l * l;
+        let b1 = force + m * l * th.sin() * w * w;
+        let b2 = -m * g * l * th.sin();
+        let det = a11 * a22 - a12 * a12;
+        let xdd = (b1 * a22 - a12 * b2) / det;
+        let thdd = (a11 * b2 - a12 * b1) / det;
+
+        v += xdd * dt;
         x += v * dt;
+        w += thdd * dt;
+        th += w * dt;
 
         clear_background(BLACK);
 
@@ -35,8 +52,8 @@ async fn main() {
         draw_rectangle(cart_x - 45.0, 470.0, 90.0, 30.0, DARKGRAY);
 
         // pole
-        let tip_x = cart_x + pole_len * f32::sin(angle * 3.14159 / 180.0);
-        let tip_y = 470.0 - pole_len * f32::cos(angle * 3.14159 / 180.0);
+        let tip_x = cart_x + (l * th.sin()) as f32 * 100.0;
+        let tip_y = 470.0 - (l * th.cos()) as f32 * 100.0;
         draw_line(cart_x, 470.0, tip_x, tip_y, 4.0, WHITE);
         draw_circle(tip_x, tip_y, 8.0, BLUE);
 
