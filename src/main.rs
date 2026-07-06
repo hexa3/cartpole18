@@ -32,7 +32,7 @@ async fn main() {
         let a12 = m * l * th.cos();
         let a22 = m * l * l;
         let b1 = force + m * l * th.sin() * w * w;
-        let b2 = -m * g * l * th.sin();
+        let b2 = m * g * l * th.sin();
         let det = a11 * a22 - a12 * a12;
         let xdd = (b1 * a22 - a12 * b2) / det;
         let thdd = (a11 * b2 - a12 * b1) / det;
