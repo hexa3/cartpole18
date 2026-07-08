@@ -1,6 +1,15 @@
 use macroquad::prelude::*;
 
-#[macroquad::main("cart")]
+fn window_conf() -> Conf {
+    Conf {
+        window_title: "cart pendlum".to_owned(),
+        window_width: 1280,
+        window_height: 900,
+        ..Default::default()
+    }
+}
+
+#[macroquad::main(window_conf)]
 async fn main() {
     // cart state in metres
     let mut x: f64 = 0.0;
@@ -45,16 +54,16 @@ async fn main() {
         clear_background(BLACK);
 
         // ground
-        draw_line(0.0, 500.0, 800.0, 500.0, 3.0, GRAY);
+        draw_line(0.0, 700.0, 1280.0, 700.0, 3.0, GRAY);
 
         // cart (100 px per metre)
-        let cart_x = 400.0 + x as f32 * 100.0;
-        draw_rectangle(cart_x - 45.0, 470.0, 90.0, 30.0, DARKGRAY);
+        let cart_x = 640.0 + x as f32 * 100.0;
+        draw_rectangle(cart_x - 45.0, 670.0, 90.0, 30.0, DARKGRAY);
 
         // pole
         let tip_x = cart_x + (l * th.sin()) as f32 * 100.0;
-        let tip_y = 470.0 - (l * th.cos()) as f32 * 100.0;
-        draw_line(cart_x, 470.0, tip_x, tip_y, 4.0, WHITE);
+        let tip_y = 670.0 - (l * th.cos()) as f32 * 100.0;
+        draw_line(cart_x, 670.0, tip_x, tip_y, 4.0, WHITE);
         draw_circle(tip_x, tip_y, 8.0, BLUE);
 
         next_frame().await
