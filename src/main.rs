@@ -50,6 +50,7 @@ async fn main() {
         x += v * dt;
         w += thdd * dt;
         th += w * dt;
+        println!("th = {} w = {}", th, w);
 
         clear_background(BLACK);
 
