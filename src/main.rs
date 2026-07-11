@@ -26,12 +26,15 @@ async fn main() {
     loop {
         let dt = get_frame_time() as f64;
 
-        let mut force = 0.0;
+        // controller: push the cart under the pole
+        let mut force = 60.0 * th + 15.0 * w;
+
+        // arrow keys give the cart a nudge
         if is_key_down(KeyCode::Left) {
-            force = -5.0;
+            force -= 5.0;
         }
         if is_key_down(KeyCode::Right) {
-            force = 5.0;
+            force += 5.0;
         }
 
         // equations of motion (point mass on massless rod)
