@@ -51,6 +51,17 @@ async fn main() {
         if is_key_down(KeyCode::Right) {
             force += 5.0;
         }
+        if force > 150.0 {
+            force = 150.0;
+        }
+        if force < -150.0 {
+            force = -150.0;
+        }
+
+        let fallen = th.abs() > 0.5;
+        if fallen {
+            dt = 0.0;
+        }
 
         // equations of motion (point mass on massless rod)
         // (M+m) xdd + m l cos(th) thdd = F + m l sin(th) w^2
@@ -84,6 +95,12 @@ async fn main() {
         let tip_y = 670.0 - (l * th.cos()) as f32 * 100.0;
         draw_line(cart_x, 670.0, tip_x, tip_y, 4.0, WHITE);
         draw_circle(tip_x, tip_y, 8.0, BLUE);
+
+        draw_text(&format!("angle = {:.3} deg", th * 180.0 / 3.14159), 20.0, 30.0, 24.0, WHITE);
+        draw_text(&format!("force = {:.2} N (max 150 N)", force), 20.0, 55.0, 24.0, WHITE);
+        if fallen {
+            draw_text("FALLEN - press R", 20.0, 80.0, 24.0, RED);
+        }
 
         next_frame().await
     }
