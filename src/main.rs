@@ -23,6 +23,12 @@ async fn main() {
     let l = 1.5;
     let g = 9.81;
 
+    // second link on top of the first one
+    let mut th2: f64 = 0.1;
+    let mut w2: f64 = 0.0;
+    let m2 = 0.5;
+    let l2 = 1.0;
+
     let mut paused = false;
 
     loop {
@@ -31,6 +37,8 @@ async fn main() {
             v = 0.0;
             th = 0.1;
             w = 0.0;
+            th2 = 0.1;
+            w2 = 0.0;
         }
         if is_key_pressed(KeyCode::Space) {
             paused = !paused;
@@ -81,6 +89,17 @@ async fn main() {
         th += w * dt;
         println!("th = {} w = {}", th, w);
 
+        // second link, same thing but sitting on the first link tip
+        let a11 = m + m2;
+        let a12 = m2 * l2 * th2.cos();
+        let a22 = m2 * l2 * l2;
+        let b1 = m2 * l2 * th2.sin() * w2 * w2;
+        let b2 = m2 * g * l2 * th2.sin();
+        let det = a11 * a22 - a12 * a12;
+        let thdd2 = (a11 * b2 - a12 * b1) / det;
+        w2 += thdd2 * dt;
+        th2 += w2 * dt;
+
         clear_background(BLACK);
 
         // ground
@@ -95,6 +114,10 @@ async fn main() {
         let tip_y = 670.0 - (l * th.cos()) as f32 * 100.0;
         draw_line(cart_x, 670.0, tip_x, tip_y, 4.0, WHITE);
         draw_circle(tip_x, tip_y, 8.0, BLUE);
+        let tip2_x = tip_x + (l2 * th2.sin()) as f32 * 100.0;
+        let tip2_y = tip_y - (l2 * th2.cos()) as f32 * 100.0;
+        draw_line(tip_x, tip_y, tip2_x, tip2_y, 4.0, WHITE);
+        draw_circle(tip2_x, tip2_y, 8.0, BLUE);
 
         draw_text(&format!("angle = {:.3} deg", th * 180.0 / 3.14159), 20.0, 30.0, 24.0, WHITE);
         draw_text(&format!("force = {:.2} N (max 150 N)", force), 20.0, 55.0, 24.0, WHITE);
