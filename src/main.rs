@@ -23,11 +23,26 @@ async fn main() {
     let l = 1.5;
     let g = 9.81;
 
+    let mut paused = false;
+
     loop {
-        let dt = get_frame_time() as f64;
+        if is_key_pressed(KeyCode::R) {
+            x = 0.0;
+            v = 0.0;
+            th = 0.1;
+            w = 0.0;
+        }
+        if is_key_pressed(KeyCode::Space) {
+            paused = !paused;
+        }
+
+        let mut dt = get_frame_time() as f64;
+        if paused {
+            dt = 0.0;
+        }
 
         // controller: push the cart under the pole
-        let mut force = 60.0 * th + 15.0 * w;
+        let mut force = 80.0 * th + 20.0 * w + 2.0 * x + 3.0 * v;
 
         // arrow keys give the cart a nudge
         if is_key_down(KeyCode::Left) {
