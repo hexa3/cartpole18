@@ -12,6 +12,48 @@ fn window_conf() -> Conf {
     }
 }
 
+fn deriv(s: &DVector<f64>, force: f64, link_mass: &[f64], link_len: &[f64], cart_mass: f64, g: f64) -> DVector<f64> {
+    let d = N + 1;
+    let cart_damping = 0.05;
+    let joint_damping = 1e-4;
+
+    // mass of everything above link i (including i)
+    let mut tmp = vec![0.0; N];
+    for i in 0..N {
+        for j in i..N {
+            tmp[i] += link_mass[j];
+        }
+    }
+
+    // M * qdd = rhs
+    let mut aa = DMatrix::<f64>::zeros(d, d);
+    let mut thing = DVector::<f64>::zeros(d);
+    aa[(0, 0)] = cart_mass + tmp[0];
+    thing[0] = force - cart_damping * s[d];
+    for j in 0..N {
+        aa[(0, 1 + j)] = tmp[j] * link_len[j] * s[1 + j].cos();
+        aa[(1 + j, 0)] = aa[(0, 1 + j)];
+        thing[0] += tmp[j] * link_len[j] * s[1 + j].sin() * s[d + 1 + j] * s[d + 1 + j];
+    }
+    for i in 0..N {
+        for j in 0..N {
+            let c = tmp[i.max(j)] * link_len[i] * link_len[j];
+            aa[(1 + i, 1 + j)] = c * (s[1 + i] - s[1 + j]).cos();
+            thing[1 + i] -= c * (s[1 + i] - s[1 + j]).sin() * s[d + 1 + j] * s[d + 1 + j];
+        }
+        thing[1 + i] += tmp[i] * g * link_len[i] * s[1 + i].sin();
+        thing[1 + i] -= joint_damping * s[d + 1 + i];
+    }
+    let qdd = aa.lu().solve(&thing).unwrap();
+
+    let mut ds = DVector::<f64>::zeros(2 * d);
+    for i in 0..d {
+        ds[i] = s[d + i];
+        ds[d + i] = qdd[i];
+    }
+    ds
+}
+
 #[macroquad::main(window_conf)]
 async fn main() {
     let cart_mass = 1.0;
@@ -71,39 +113,14 @@ async fn main() {
             dt = 0.0;
         }
 
-        // mass of everything above link i (including i)
-        let mut tmp = vec![0.0; N];
-        for i in 0..N {
-            for j in i..N {
-                tmp[i] += link_mass[j];
-            }
+        let h = dt / 10.0;
+        for _ in 0..10 {
+            let k1 = deriv(&s, force, &link_mass, &link_len, cart_mass, g);
+            let k2 = deriv(&(&s + &k1 * (h / 2.0)), force, &link_mass, &link_len, cart_mass, g);
+            let k3 = deriv(&(&s + &k2 * (h / 2.0)), force, &link_mass, &link_len, cart_mass, g);
+            let k4 = deriv(&(&s + &k3 * h), force, &link_mass, &link_len, cart_mass, g);
+            s = &s + (k1 + k2 * 2.0 + k3 * 2.0 + k4) * (h / 6.0);
         }
-
-        // M * qdd = rhs
-        let mut aa = DMatrix::<f64>::zeros(d, d);
-        let mut thing = DVector::<f64>::zeros(d);
-        aa[(0, 0)] = cart_mass + tmp[0];
-        thing[0] = force;
-        for j in 0..N {
-            aa[(0, 1 + j)] = tmp[j] * link_len[j] * s[1 + j].cos();
-            aa[(1 + j, 0)] = aa[(0, 1 + j)];
-            thing[0] += tmp[j] * link_len[j] * s[1 + j].sin() * s[d + 1 + j] * s[d + 1 + j];
-        }
-        for i in 0..N {
-            for j in 0..N {
-                let c = tmp[i.max(j)] * link_len[i] * link_len[j];
-                aa[(1 + i, 1 + j)] = c * (s[1 + i] - s[1 + j]).cos();
-                thing[1 + i] -= c * (s[1 + i] - s[1 + j]).sin() * s[d + 1 + j] * s[d + 1 + j];
-            }
-            thing[1 + i] += tmp[i] * g * link_len[i] * s[1 + i].sin();
-        }
-        let qdd = aa.lu().solve(&thing).unwrap();
-
-        for i in 0..d {
-            s[d + i] += qdd[i] * dt;
-            s[i] += s[d + i] * dt;
-        }
-        println!("th = {} w = {}", s[1], s[d + 1]);
 
         clear_background(BLACK);
 
