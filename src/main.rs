@@ -1,7 +1,7 @@
 use macroquad::prelude::*;
 use nalgebra::{DMatrix, DVector};
 
-const N: usize = 2;
+const N: usize = 3;
 
 fn window_conf() -> Conf {
     Conf {
@@ -134,7 +134,7 @@ async fn main() {
         // links
         let mut x2 = cart_x;
         let mut y2 = 670.0;
-        for i in 0..N - 1 {
+        for i in 0..N {
             let nx = x2 + (link_len[i] * s[1 + i].sin()) as f32 * 100.0;
             let ny = y2 - (link_len[i] * s[1 + i].cos()) as f32 * 100.0;
             draw_line(x2, y2, nx, ny, 4.0, WHITE);
