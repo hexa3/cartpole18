@@ -1,3 +1,4 @@
+mod lqr;
 mod model;
 
 use macroquad::prelude::*;
