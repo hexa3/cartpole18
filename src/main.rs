@@ -8,7 +8,7 @@ const N: usize = 3;
 
 fn window_conf() -> Conf {
     Conf {
-        window_title: "cart pendlum".to_owned(),
+        window_title: "cart pendulum".to_owned(),
         window_width: 1280,
         window_height: 900,
         ..Default::default()
