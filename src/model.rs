@@ -90,7 +90,11 @@ pub fn deriv(p: &Params, s: &DVector<f64>, u: f64) -> DVector<f64> {
             thing[1 + i] += p.joint_damping * (s[d + 2 + i] - s[d + 1 + i]);
         }
     }
-    let qdd = aa.lu().solve(&thing).unwrap();
+    // M should always be positive definite, if not the sim already blew up
+    let qdd = match aa.cholesky() {
+        Some(ch) => ch.solve(&thing),
+        None => DVector::from_element(d, f64::NAN),
+    };
 
     let mut ds = DVector::<f64>::zeros(2 * d);
     for i in 0..d {

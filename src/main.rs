@@ -22,8 +22,11 @@ async fn main() {
     let d = p.dof();
     let mut s = DVector::<f64>::zeros(p.state_dim());
     for i in 0..N {
-        s[1 + i] = 0.05;
+        s[1 + i] = 0.02;
     }
+
+    let ctrl = lqr::Lqr::design(&p, 0.001);
+    let mut force = 0.0;
 
     let mut paused = false;
 
@@ -31,7 +34,7 @@ async fn main() {
         if is_key_pressed(KeyCode::R) {
             s = DVector::<f64>::zeros(p.state_dim());
             for i in 0..N {
-                s[1 + i] = 0.05;
+                s[1 + i] = 0.02;
             }
         }
         if is_key_pressed(KeyCode::Space) {
@@ -41,23 +44,6 @@ async fn main() {
         let mut dt = get_frame_time() as f64;
         if paused {
             dt = 0.0;
-        }
-
-        // controller: push the cart under the pole
-        let mut force = 80.0 * s[1] + 20.0 * s[d + 1] + 2.0 * s[0] + 3.0 * s[d];
-
-        // arrow keys give the cart a nudge
-        if is_key_down(KeyCode::Left) {
-            force -= 5.0;
-        }
-        if is_key_down(KeyCode::Right) {
-            force += 5.0;
-        }
-        if force > 150.0 {
-            force = 150.0;
-        }
-        if force < -150.0 {
-            force = -150.0;
         }
 
         let mut fallen = false;
@@ -70,9 +56,19 @@ async fn main() {
             dt = 0.0;
         }
 
-        let h = dt / 10.0;
-        for _ in 0..10 {
-            s = model::rk4_step(&p, &s, force, h);
+        // controller runs at 1 kHz
+        let steps = (dt / 0.001) as usize;
+        for _ in 0..steps {
+            force = ctrl.control(&s);
+            if force > 150.0 {
+                force = 150.0;
+            }
+            if force < -150.0 {
+                force = -150.0;
+            }
+            for _ in 0..5 {
+                s = model::rk4_step(&p, &s, force, 0.001 / 5.0);
+            }
         }
 
         clear_background(BLACK);
