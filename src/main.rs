@@ -2,7 +2,7 @@ mod lqr;
 mod model;
 
 use macroquad::prelude::*;
-use model::Params;
+use model::{Params, Push};
 use nalgebra::DVector;
 
 const N: usize = 3;
@@ -28,6 +28,10 @@ async fn main() {
     let ctrl = lqr::Lqr::design(&p, 0.001);
     let mut force = 0.0;
 
+    let mut t = 0.0;
+    let mut push: Option<Push> = None;
+    let mut push_end = 0.0;
+
     let mut paused = false;
 
     loop {
@@ -36,6 +40,14 @@ async fn main() {
             for i in 0..N {
                 s[1 + i] = 0.02;
             }
+        }
+        if is_key_pressed(KeyCode::Left) {
+            push = Some(Push { link: N - 1, force: -5.0 });
+            push_end = t + 0.05;
+        }
+        if is_key_pressed(KeyCode::Right) {
+            push = Some(Push { link: N - 1, force: 5.0 });
+            push_end = t + 0.05;
         }
         if is_key_pressed(KeyCode::Space) {
             paused = !paused;
@@ -67,8 +79,9 @@ async fn main() {
                 force = -150.0;
             }
             for _ in 0..5 {
-                s = model::rk4_step(&p, &s, force, 0.001 / 5.0);
+                s = model::rk4_step(&p, &s, force, push, 0.001 / 5.0);
             }
+            t += 0.001;
         }
 
         clear_background(BLACK);

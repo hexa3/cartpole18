@@ -59,7 +59,14 @@ impl Params {
     }
 }
 
-pub fn deriv(p: &Params, s: &DVector<f64>, u: f64) -> DVector<f64> {
+// sideways push on the mass at the end of `link`
+#[derive(Clone, Copy, Debug)]
+pub struct Push {
+    pub link: usize,
+    pub force: f64,
+}
+
+pub fn deriv(p: &Params, s: &DVector<f64>, u: f64, push: Option<Push>) -> DVector<f64> {
     let n = p.n_links;
     let d = p.dof();
     let tmp = p.tail_masses();
@@ -90,6 +97,14 @@ pub fn deriv(p: &Params, s: &DVector<f64>, u: f64) -> DVector<f64> {
             thing[1 + i] += p.joint_damping * (s[d + 2 + i] - s[d + 1 + i]);
         }
     }
+    if let Some(push) = push {
+        // virtual work of the push force
+        thing[0] += push.force;
+        for i in 0..=push.link {
+            thing[1 + i] += push.force * l[i] * s[1 + i].cos();
+        }
+    }
+
     // M should always be positive definite, if not the sim already blew up
     let qdd = match aa.cholesky() {
         Some(ch) => ch.solve(&thing),
@@ -104,10 +119,10 @@ pub fn deriv(p: &Params, s: &DVector<f64>, u: f64) -> DVector<f64> {
     ds
 }
 
-pub fn rk4_step(p: &Params, s: &DVector<f64>, u: f64, dt: f64) -> DVector<f64> {
-    let k1 = deriv(p, s, u);
-    let k2 = deriv(p, &(s + &k1 * (dt / 2.0)), u);
-    let k3 = deriv(p, &(s + &k2 * (dt / 2.0)), u);
-    let k4 = deriv(p, &(s + &k3 * dt), u);
+pub fn rk4_step(p: &Params, s: &DVector<f64>, u: f64, push: Option<Push>, dt: f64) -> DVector<f64> {
+    let k1 = deriv(p, s, u, push);
+    let k2 = deriv(p, &(s + &k1 * (dt / 2.0)), u, push);
+    let k3 = deriv(p, &(s + &k2 * (dt / 2.0)), u, push);
+    let k4 = deriv(p, &(s + &k3 * dt), u, push);
     s + (k1 + k2 * 2.0 + k3 * 2.0 + k4) * (dt / 6.0)
 }

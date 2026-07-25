@@ -7,18 +7,18 @@ pub fn linearize(p: &Params) -> (DMatrix<f64>, DMatrix<f64>) {
     let n = p.state_dim();
     let eps = 1e-6;
     let s0 = DVector::<f64>::zeros(n);
-    let f0 = model::deriv(p, &s0, 0.0);
+    let f0 = model::deriv(p, &s0, 0.0, None);
     let mut a = DMatrix::<f64>::zeros(n, n);
     for j in 0..n {
         let mut s1 = s0.clone();
         s1[j] += eps;
-        let f1 = model::deriv(p, &s1, 0.0);
+        let f1 = model::deriv(p, &s1, 0.0, None);
         for i in 0..n {
             a[(i, j)] = (f1[i] - f0[i]) / eps;
         }
     }
     let mut b = DMatrix::<f64>::zeros(n, 1);
-    let f1 = model::deriv(p, &s0, eps);
+    let f1 = model::deriv(p, &s0, eps, None);
     for i in 0..n {
         b[(i, 0)] = (f1[i] - f0[i]) / eps;
     }
