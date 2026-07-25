@@ -48,10 +48,12 @@ impl Lqr {
 
         // riccati: just iterate until it settles
         let mut pm = q.clone();
-        for _ in 0..5000 {
+        for _ in 0..50000 {
             let btpb = (bd.transpose() * &pm * &bd)[(0, 0)] + r;
             let btpa = bd.transpose() * &pm * &ad;
             pm = &q + ad.transpose() * &pm * &ad - btpa.transpose() * &btpa / btpb;
+            // keep it symmetric or it blows up
+            pm = (&pm + pm.transpose()) * 0.5;
         }
 
         let btpb = (bd.transpose() * &pm * &bd)[(0, 0)] + r;
