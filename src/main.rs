@@ -31,6 +31,8 @@ async fn main() {
     let mut t = 0.0;
     let mut push: Option<Push> = None;
     let mut push_end = 0.0;
+    let mut selected = N - 1;
+    let mut push_strength = 5.0;
 
     let mut paused = false;
 
@@ -42,12 +44,24 @@ async fn main() {
             }
         }
         if is_key_pressed(KeyCode::Left) {
-            push = Some(Push { link: N - 1, force: -5.0 });
+            push = Some(Push { link: selected, force: -push_strength });
             push_end = t + 0.05;
         }
         if is_key_pressed(KeyCode::Right) {
-            push = Some(Push { link: N - 1, force: 5.0 });
+            push = Some(Push { link: selected, force: push_strength });
             push_end = t + 0.05;
+        }
+        if is_key_pressed(KeyCode::Up) && selected < N - 1 {
+            selected += 1;
+        }
+        if is_key_pressed(KeyCode::Down) && selected > 0 {
+            selected -= 1;
+        }
+        if is_key_pressed(KeyCode::Equal) {
+            push_strength *= 1.5;
+        }
+        if is_key_pressed(KeyCode::Minus) {
+            push_strength /= 1.5;
         }
         if is_key_pressed(KeyCode::Space) {
             paused = !paused;
@@ -82,6 +96,9 @@ async fn main() {
                 s = model::rk4_step(&p, &s, force, push, 0.001 / 5.0);
             }
             t += 0.001;
+            if t >= push_end {
+                push = None;
+            }
         }
 
         clear_background(BLACK);
@@ -101,13 +118,18 @@ async fn main() {
             let x2 = 640.0 + pts[i + 1].0 as f32 * 100.0;
             let y2 = 670.0 - pts[i + 1].1 as f32 * 100.0;
             draw_line(x1, y1, x2, y2, 4.0, WHITE);
-            draw_circle(x2, y2, 8.0, BLUE);
+            if i == selected {
+                draw_circle(x2, y2, 8.0, ORANGE);
+            } else {
+                draw_circle(x2, y2, 8.0, BLUE);
+            }
         }
 
         draw_text(&format!("angle = {:.3} deg", s[1] * 180.0 / 3.14159), 20.0, 30.0, 24.0, WHITE);
         draw_text(&format!("force = {:.2} N (max 150 N)", force), 20.0, 55.0, 24.0, WHITE);
+        draw_text(&format!("link {} selected, push {:.2} N", selected + 1, push_strength), 20.0, 80.0, 24.0, ORANGE);
         if fallen {
-            draw_text("FALLEN - press R", 20.0, 80.0, 24.0, RED);
+            draw_text("FALLEN - press R", 20.0, 105.0, 24.0, RED);
         }
 
         next_frame().await
