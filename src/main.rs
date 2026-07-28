@@ -1,8 +1,6 @@
-mod lqr;
-mod model;
-
+use cartpole18::lqr;
+use cartpole18::model::{self, Params, Push};
 use macroquad::prelude::*;
-use model::{Params, Push};
 use nalgebra::DVector;
 
 const N: usize = 3;
