@@ -3,7 +3,7 @@ use cartpole18::model::{self, Params, Push};
 use macroquad::prelude::*;
 use nalgebra::DVector;
 
-const N: usize = 3;
+const N: usize = 18;
 
 fn window_conf() -> Conf {
     Conf {
@@ -29,7 +29,7 @@ struct App {
 
 impl App {
     fn new() -> Self {
-        let p = Params::uniform(N, 1.0, 0.5, 1.0);
+        let p = Params::uniform(N, 0.2, 0.1, 1.0);
         let ctrl = Lqr::design(&p, 0.001);
         let s = DVector::<f64>::zeros(p.state_dim());
         let mut app = App {
