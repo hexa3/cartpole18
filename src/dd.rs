@@ -1,7 +1,7 @@
 // double-double numbers, f64 isnt precise enough for 18 links
 // a number is hi + lo where lo is the rounding error of hi
 
-use std::ops::{Add, Neg, Sub};
+use std::ops::{Add, Div, Mul, Neg, Sub};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct DD {
@@ -15,7 +15,15 @@ fn two_sum(a: f64, b: f64) -> (f64, f64) {
     (s, (a - (s - bb)) + (b - bb))
 }
 
+fn quick_two_sum(a: f64, b: f64) -> (f64, f64) {
+    let s = a + b;
+    (s, b + (s - a))
+}
+
 impl DD {
+    pub const ZERO: DD = DD { hi: 0.0, lo: 0.0 };
+    pub const ONE: DD = DD { hi: 1.0, lo: 0.0 };
+
     pub fn new(x: f64) -> Self {
         DD { hi: x, lo: 0.0 }
     }
@@ -30,8 +38,8 @@ impl Add for DD {
     fn add(self, y: DD) -> DD {
         let (s, e) = two_sum(self.hi, y.hi);
         let (t, f) = two_sum(self.lo, y.lo);
-        let (s, e) = two_sum(s, e + t);
-        let (hi, lo) = two_sum(s, e + f);
+        let (s, e) = quick_two_sum(s, e + t);
+        let (hi, lo) = quick_two_sum(s, e + f);
         DD { hi, lo }
     }
 }
@@ -47,5 +55,28 @@ impl Sub for DD {
     type Output = DD;
     fn sub(self, y: DD) -> DD {
         self + (-y)
+    }
+}
+
+impl Mul for DD {
+    type Output = DD;
+    fn mul(self, y: DD) -> DD {
+        let p = self.hi * y.hi;
+        let e = self.hi.mul_add(y.hi, -p) + (self.hi * y.lo + self.lo * y.hi);
+        let (hi, lo) = quick_two_sum(p, e);
+        DD { hi, lo }
+    }
+}
+
+impl Div for DD {
+    type Output = DD;
+    fn div(self, y: DD) -> DD {
+        let q1 = self.hi / y.hi;
+        let r = self - y * DD::new(q1);
+        let q2 = r.hi / y.hi;
+        let r = r - y * DD::new(q2);
+        let q3 = r.hi / y.hi;
+        let (hi, lo) = quick_two_sum(q1, q2);
+        DD { hi, lo } + DD::new(q3)
     }
 }
