@@ -80,3 +80,84 @@ impl Div for DD {
         DD { hi, lo } + DD::new(q3)
     }
 }
+
+// matrix of DD, stored row by row
+#[derive(Clone, Debug)]
+pub struct Mat {
+    pub rows: usize,
+    pub cols: usize,
+    pub d: Vec<DD>,
+}
+
+impl Mat {
+    pub fn zeros(rows: usize, cols: usize) -> Self {
+        Mat { rows, cols, d: vec![DD::ZERO; rows * cols] }
+    }
+
+    pub fn identity(n: usize) -> Self {
+        let mut m = Mat::zeros(n, n);
+        for i in 0..n {
+            m[(i, i)] = DD::ONE;
+        }
+        m
+    }
+
+    pub fn transpose(&self) -> Mat {
+        let mut t = Mat::zeros(self.cols, self.rows);
+        for i in 0..self.rows {
+            for j in 0..self.cols {
+                t[(j, i)] = self[(i, j)];
+            }
+        }
+        t
+    }
+
+    pub fn mul(&self, o: &Mat) -> Mat {
+        let mut r = Mat::zeros(self.rows, o.cols);
+        for i in 0..self.rows {
+            for j in 0..o.cols {
+                for k in 0..self.cols {
+                    r[(i, j)] = r[(i, j)] + self[(i, k)] * o[(k, j)];
+                }
+            }
+        }
+        r
+    }
+
+    pub fn add(&self, o: &Mat) -> Mat {
+        let mut r = self.clone();
+        for i in 0..self.d.len() {
+            r.d[i] = self.d[i] + o.d[i];
+        }
+        r
+    }
+
+    pub fn sub(&self, o: &Mat) -> Mat {
+        let mut r = self.clone();
+        for i in 0..self.d.len() {
+            r.d[i] = self.d[i] - o.d[i];
+        }
+        r
+    }
+
+    pub fn scale(&self, s: DD) -> Mat {
+        let mut r = self.clone();
+        for i in 0..self.d.len() {
+            r.d[i] = self.d[i] * s;
+        }
+        r
+    }
+}
+
+impl std::ops::Index<(usize, usize)> for Mat {
+    type Output = DD;
+    fn index(&self, (i, j): (usize, usize)) -> &DD {
+        &self.d[i * self.cols + j]
+    }
+}
+
+impl std::ops::IndexMut<(usize, usize)> for Mat {
+    fn index_mut(&mut self, (i, j): (usize, usize)) -> &mut DD {
+        &mut self.d[i * self.cols + j]
+    }
+}
