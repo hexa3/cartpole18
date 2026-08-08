@@ -147,6 +147,55 @@ impl Mat {
         }
         r
     }
+
+    pub fn symmetrize(&self) -> Mat {
+        self.add(&self.transpose()).scale(DD::new(0.5))
+    }
+
+    // biggest row sum
+    pub fn norm_inf(&self) -> f64 {
+        let mut best = 0.0;
+        for i in 0..self.rows {
+            let mut sum = 0.0;
+            for j in 0..self.cols {
+                sum += self[(i, j)].hi.abs();
+            }
+            if sum > best {
+                best = sum;
+            }
+        }
+        best
+    }
+
+    // solve self * x = b, gaussian elimination
+    pub fn solve(&self, b: &Mat) -> Mat {
+        let n = self.rows;
+        let mut a = self.clone();
+        let mut x = b.clone();
+        for col in 0..n {
+            let inv = DD::ONE / a[(col, col)];
+            for i in col + 1..n {
+                let f = a[(i, col)] * inv;
+                for j in col..n {
+                    a[(i, j)] = a[(i, j)] - f * a[(col, j)];
+                }
+                for j in 0..x.cols {
+                    x[(i, j)] = x[(i, j)] - f * x[(col, j)];
+                }
+            }
+        }
+        // back substitution
+        for col in (0..n).rev() {
+            for j in 0..x.cols {
+                let mut s = x[(col, j)];
+                for k in col + 1..n {
+                    s = s - a[(col, k)] * x[(k, j)];
+                }
+                x[(col, j)] = s / a[(col, col)];
+            }
+        }
+        x
+    }
 }
 
 impl std::ops::Index<(usize, usize)> for Mat {
