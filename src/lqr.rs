@@ -64,6 +64,52 @@ pub fn linearize(p: &Params) -> (Mat, Mat) {
     (a, b)
 }
 
+// matrix exponential, scaling and squaring + taylor series
+pub fn expm(m: &Mat) -> Mat {
+    let n = m.rows;
+    let norm = m.norm_inf();
+    let squarings = if norm > 0.25 { (norm / 0.25).log2().ceil() as i32 } else { 0 };
+    let scaled = m.scale(DD::ONE / DD::new(2f64.powi(squarings)));
+    let mut result = Mat::identity(n);
+    let mut term = Mat::identity(n);
+    for k in 1..=30 {
+        term = term.mul(&scaled).scale(DD::ONE / DD::new(k as f64));
+        result = result.add(&term);
+    }
+    for _ in 0..squarings {
+        result = result.mul(&result);
+    }
+    result
+}
+
+// zero order hold discretization (exp of the big block matrix)
+pub fn c2d(a: &Mat, b: &Mat, dt: f64) -> (Mat, Mat) {
+    let n = a.rows;
+    let m = b.cols;
+    let mut aug = Mat::zeros(n + m, n + m);
+    let h = DD::new(dt);
+    for i in 0..n {
+        for j in 0..n {
+            aug[(i, j)] = a[(i, j)] * h;
+        }
+        for j in 0..m {
+            aug[(i, n + j)] = b[(i, j)] * h;
+        }
+    }
+    let e = expm(&aug);
+    let mut ad = Mat::zeros(n, n);
+    let mut bd = Mat::zeros(n, m);
+    for i in 0..n {
+        for j in 0..n {
+            ad[(i, j)] = e[(i, j)];
+        }
+        for j in 0..m {
+            bd[(i, j)] = e[(i, n + j)];
+        }
+    }
+    (ad, bd)
+}
+
 fn to_dmatrix(m: &Mat) -> DMatrix<f64> {
     DMatrix::from_fn(m.rows, m.cols, |i, j| m[(i, j)].to_f64())
 }
@@ -75,12 +121,10 @@ pub struct Lqr {
 impl Lqr {
     pub fn design(p: &Params, dt: f64) -> Self {
         let (a, b) = linearize(p);
-        let a = to_dmatrix(&a);
-        let b = to_dmatrix(&b);
-        let n = a.nrows();
-        // discrete version
-        let ad = DMatrix::<f64>::identity(n, n) + &a * dt;
-        let bd = &b * dt;
+        let (ad, bd) = c2d(&a, &b, dt);
+        let ad = to_dmatrix(&ad);
+        let bd = to_dmatrix(&bd);
+        let n = ad.nrows();
 
         let mut q = DMatrix::<f64>::zeros(n, n);
         for i in 0..n {
