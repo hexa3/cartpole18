@@ -1,7 +1,7 @@
 // lqr controller
 use crate::dd::{Mat, DD};
 use crate::model::Params;
-use nalgebra::{DMatrix, DVector};
+use nalgebra::DVector;
 
 // exact linearization around upright: sdot = A s + B u
 // (finite differences were too noisy for lots of links)
@@ -110,10 +110,6 @@ pub fn c2d(a: &Mat, b: &Mat, dt: f64) -> (Mat, Mat) {
     (ad, bd)
 }
 
-fn to_dmatrix(m: &Mat) -> DMatrix<f64> {
-    DMatrix::from_fn(m.rows, m.cols, |i, j| m[(i, j)].to_f64())
-}
-
 pub struct Lqr {
     pub k: DVector<f64>,
 }
@@ -122,32 +118,33 @@ impl Lqr {
     pub fn design(p: &Params, dt: f64) -> Self {
         let (a, b) = linearize(p);
         let (ad, bd) = c2d(&a, &b, dt);
-        let ad = to_dmatrix(&ad);
-        let bd = to_dmatrix(&bd);
-        let n = ad.nrows();
+        let n = ad.rows;
 
-        let mut q = DMatrix::<f64>::zeros(n, n);
+        let mut q = Mat::zeros(n, n);
         for i in 0..n {
-            q[(i, i)] = 1.0;
+            q[(i, i)] = DD::ONE;
         }
         for i in 1..p.dof() {
-            q[(i, i)] = 100.0;
+            q[(i, i)] = DD::new(100.0);
         }
-        let r = 1e-4;
+        let r = DD::new(1e-4);
 
         // riccati: just iterate until it settles
         let mut pm = q.clone();
         for _ in 0..50000 {
-            let btpb = (bd.transpose() * &pm * &bd)[(0, 0)] + r;
-            let btpa = bd.transpose() * &pm * &ad;
-            pm = &q + ad.transpose() * &pm * &ad - btpa.transpose() * &btpa / btpb;
+            let btpb = bd.transpose().mul(&pm).mul(&bd)[(0, 0)] + r;
+            let btpa = bd.transpose().mul(&pm).mul(&ad);
+            pm = q
+                .add(&ad.transpose().mul(&pm).mul(&ad))
+                .sub(&btpa.transpose().mul(&btpa).scale(DD::ONE / btpb));
             // keep it symmetric or it blows up
-            pm = (&pm + pm.transpose()) * 0.5;
+            pm = pm.symmetrize();
         }
 
-        let btpb = (bd.transpose() * &pm * &bd)[(0, 0)] + r;
-        let k_row = bd.transpose() * &pm * &ad / btpb;
-        let k = DVector::from_iterator(n, k_row.iter().cloned());
+        let btp = bd.transpose().mul(&pm);
+        let btpb = btp.mul(&bd)[(0, 0)] + r;
+        let k_row = btp.mul(&ad).scale(DD::ONE / btpb);
+        let k = DVector::from_iterator(n, k_row.d.iter().map(|v| v.to_f64()));
         Lqr { k }
     }
 
