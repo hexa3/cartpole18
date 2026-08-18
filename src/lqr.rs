@@ -110,6 +110,31 @@ pub fn c2d(a: &Mat, b: &Mat, dt: f64) -> (Mat, Mat) {
     (ad, bd)
 }
 
+// solve the discrete riccati equation with the structured doubling algorithm
+// (way faster than iterating, converges in like 30 steps)
+pub fn dare(a: &Mat, b: &Mat, q: &Mat, r: f64) -> Mat {
+    let id = Mat::identity(a.rows);
+    let mut ak = a.clone();
+    let mut gk = b.mul(&b.transpose()).scale(DD::ONE / DD::new(r));
+    let mut hk = q.clone();
+    for _ in 0..200 {
+        let w = id.add(&gk.mul(&hk));
+        let w_ak = w.solve(&ak);
+        let w_gk = w.solve(&gk);
+        let a_next = ak.mul(&w_ak);
+        let g_next = gk.add(&ak.mul(&w_gk).mul(&ak.transpose()));
+        let h_next = hk.add(&ak.transpose().mul(&hk).mul(&w_ak));
+        let delta = h_next.sub(&hk).norm_inf() / h_next.norm_inf();
+        ak = a_next;
+        gk = g_next.symmetrize();
+        hk = h_next.symmetrize();
+        if delta < 1e-28 {
+            break;
+        }
+    }
+    hk
+}
+
 pub struct Lqr {
     pub k: DVector<f64>,
 }
@@ -127,22 +152,12 @@ impl Lqr {
         for i in 1..p.dof() {
             q[(i, i)] = DD::new(100.0);
         }
-        let r = DD::new(1e-4);
+        let r = 1e-4;
 
-        // riccati: just iterate until it settles
-        let mut pm = q.clone();
-        for _ in 0..50000 {
-            let btpb = bd.transpose().mul(&pm).mul(&bd)[(0, 0)] + r;
-            let btpa = bd.transpose().mul(&pm).mul(&ad);
-            pm = q
-                .add(&ad.transpose().mul(&pm).mul(&ad))
-                .sub(&btpa.transpose().mul(&btpa).scale(DD::ONE / btpb));
-            // keep it symmetric or it blows up
-            pm = pm.symmetrize();
-        }
+        let pm = dare(&ad, &bd, &q, r);
 
         let btp = bd.transpose().mul(&pm);
-        let btpb = btp.mul(&bd)[(0, 0)] + r;
+        let btpb = btp.mul(&bd)[(0, 0)] + DD::new(r);
         let k_row = btp.mul(&ad).scale(DD::ONE / btpb);
         let k = DVector::from_iterator(n, k_row.d.iter().map(|v| v.to_f64()));
         Lqr { k }
