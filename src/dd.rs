@@ -170,12 +170,29 @@ impl Mat {
     // solve self * x = b, gaussian elimination
     pub fn solve(&self, b: &Mat) -> Mat {
         let n = self.rows;
+        assert_eq!(n, self.cols);
         let mut a = self.clone();
         let mut x = b.clone();
         for col in 0..n {
+            // pick the biggest pivot so we never divide by ~0
+            let piv = (col..n)
+                .max_by(|&i, &j| a[(i, col)].hi.abs().total_cmp(&a[(j, col)].hi.abs()))
+                .unwrap();
+            assert!(a[(piv, col)].hi != 0.0, "singular matrix");
+            if piv != col {
+                for j in 0..n {
+                    a.d.swap(piv * n + j, col * n + j);
+                }
+                for j in 0..x.cols {
+                    x.d.swap(piv * x.cols + j, col * x.cols + j);
+                }
+            }
             let inv = DD::ONE / a[(col, col)];
             for i in col + 1..n {
                 let f = a[(i, col)] * inv;
+                if f.hi == 0.0 {
+                    continue;
+                }
                 for j in col..n {
                     a[(i, j)] = a[(i, j)] - f * a[(col, j)];
                 }
