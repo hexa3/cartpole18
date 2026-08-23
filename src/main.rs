@@ -29,7 +29,7 @@ struct App {
 
 impl App {
     fn new() -> Self {
-        let p = Params::uniform(N, 0.2, 0.1, 1.0);
+        let p = Params::tapered(N, 0.03, 0.1, 1.2, 1.0);
         let ctrl = Lqr::design(&p, 0.001);
         let s = DVector::<f64>::zeros(p.state_dim());
         let mut app = App {
@@ -41,7 +41,7 @@ impl App {
             push: None,
             push_end: 0.0,
             selected: N - 1,
-            push_strength: 5.0,
+            push_strength: 1e-6,
             paused: false,
         };
         app.reset();
@@ -51,7 +51,7 @@ impl App {
     fn reset(&mut self) {
         self.s.fill(0.0);
         for i in 0..N {
-            self.s[1 + i] = 0.02;
+            self.s[1 + i] = 0.0175;
         }
         self.t = 0.0;
         self.force = 0.0;

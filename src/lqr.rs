@@ -135,8 +135,23 @@ pub fn dare(a: &Mat, b: &Mat, q: &Mat, r: f64) -> Mat {
     hk
 }
 
+// spectral radius by squaring the matrix a lot: rho = lim |A^k|^(1/k)
+pub fn spectral_radius(a: &Mat) -> f64 {
+    let mut m = a.clone();
+    let mut log_scale = 0.0;
+    let squarings = 40;
+    for _ in 0..squarings {
+        m = m.mul(&m);
+        let s = m.norm_inf();
+        m = m.scale(DD::ONE / DD::new(s));
+        log_scale = 2.0 * log_scale + s.ln();
+    }
+    (log_scale / 2f64.powi(squarings)).exp()
+}
+
 pub struct Lqr {
     pub k: DVector<f64>,
+    pub closed_loop_radius: f64,
 }
 
 impl Lqr {
@@ -159,8 +174,11 @@ impl Lqr {
         let btp = bd.transpose().mul(&pm);
         let btpb = btp.mul(&bd)[(0, 0)] + DD::new(r);
         let k_row = btp.mul(&ad).scale(DD::ONE / btpb);
+        let acl = ad.sub(&bd.mul(&k_row));
+        let closed_loop_radius = spectral_radius(&acl);
+        println!("closed loop radius = {}", closed_loop_radius);
         let k = DVector::from_iterator(n, k_row.d.iter().map(|v| v.to_f64()));
-        Lqr { k }
+        Lqr { k, closed_loop_radius }
     }
 
     pub fn control(&self, s: &DVector<f64>) -> f64 {

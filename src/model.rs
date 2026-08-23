@@ -27,6 +27,17 @@ impl Params {
         }
     }
 
+    // links get bigger going up: link i is l0*ratio^i long and m0*ratio^i heavy.
+    // uniform 18 links needs crazy gains (1e14) and any tiny push knocks it over
+    pub fn tapered(n: usize, l0: f64, m0: f64, ratio: f64, cart_mass: f64) -> Self {
+        let mut p = Self::uniform(n, l0, m0, cart_mass);
+        for i in 0..n {
+            p.link_len[i] = l0 * ratio.powi(i as i32);
+            p.link_mass[i] = m0 * ratio.powi(i as i32);
+        }
+        p
+    }
+
     pub fn dof(&self) -> usize {
         self.n_links + 1
     }
