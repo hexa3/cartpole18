@@ -151,23 +151,21 @@ pub fn spectral_radius(a: &Mat) -> f64 {
 
 pub struct Lqr {
     pub k: DVector<f64>,
+    pub dt: f64,
     pub closed_loop_radius: f64,
 }
 
 impl Lqr {
-    pub fn design(p: &Params, dt: f64) -> Self {
+    // q_diag = weights for [x, th1..thN, v, w1..wN]
+    pub fn design(p: &Params, q_diag: &[f64], r: f64, dt: f64) -> Self {
         let (a, b) = linearize(p);
         let (ad, bd) = c2d(&a, &b, dt);
         let n = ad.rows;
 
         let mut q = Mat::zeros(n, n);
-        for i in 0..n {
-            q[(i, i)] = DD::ONE;
+        for (i, w) in q_diag.iter().enumerate() {
+            q[(i, i)] = DD::new(*w);
         }
-        for i in 1..p.dof() {
-            q[(i, i)] = DD::new(100.0);
-        }
-        let r = 1e-4;
 
         let pm = dare(&ad, &bd, &q, r);
 
@@ -178,7 +176,7 @@ impl Lqr {
         let closed_loop_radius = spectral_radius(&acl);
         println!("closed loop radius = {}", closed_loop_radius);
         let k = DVector::from_iterator(n, k_row.d.iter().map(|v| v.to_f64()));
-        Lqr { k, closed_loop_radius }
+        Lqr { k, dt, closed_loop_radius }
     }
 
     pub fn control(&self, s: &DVector<f64>) -> f64 {

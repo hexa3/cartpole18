@@ -1,0 +1,76 @@
+// the closed loop: physics + lqr + motor with a force limit
+
+use crate::lqr::Lqr;
+use crate::model::{self, Params, Push};
+use nalgebra::DVector;
+
+pub const N_LINKS: usize = 18;
+pub const CTRL_DT: f64 = 1e-3;
+pub const SUBSTEPS: usize = 5;
+pub const PUSH_DURATION: f64 = 0.05;
+
+pub struct Sim {
+    pub p: Params,
+    pub ctrl: Lqr,
+    pub s: DVector<f64>,
+    pub t: f64,
+    pub u: f64,
+    pub max_force: f64,
+    pub push: Option<(Push, f64)>,
+}
+
+impl Sim {
+    pub fn new() -> Self {
+        Self::with_params(Params::tapered(N_LINKS, 0.03, 0.1, 1.2, 1.0), 1e-4)
+    }
+
+    pub fn with_params(p: Params, r: f64) -> Self {
+        let d = p.dof();
+        let mut q = vec![1.0; 2 * d];
+        for w in &mut q[1..d] {
+            *w = 100.0;
+        }
+        let ctrl = Lqr::design(&p, &q, r, CTRL_DT);
+        let s = DVector::zeros(p.state_dim());
+        Self { p, ctrl, s, t: 0.0, u: 0.0, max_force: 150.0, push: None }
+    }
+
+    pub fn reset(&mut self, lean: f64) {
+        self.s.fill(0.0);
+        for i in 0..self.p.n_links {
+            self.s[1 + i] = lean;
+        }
+        self.t = 0.0;
+        self.u = 0.0;
+        self.push = None;
+    }
+
+    pub fn apply_push(&mut self, link: usize, force: f64) {
+        self.push = Some((Push { link, force }, self.t + PUSH_DURATION));
+    }
+
+    pub fn step(&mut self) {
+        self.u = self.ctrl.control(&self.s).clamp(-self.max_force, self.max_force);
+        let h = CTRL_DT / SUBSTEPS as f64;
+        for _ in 0..SUBSTEPS {
+            let push = match self.push {
+                Some((p, end)) if self.t < end => Some(p),
+                _ => {
+                    self.push = None;
+                    None
+                }
+            };
+            self.s = model::rk4_step(&self.p, &self.s, self.u, push, h);
+            self.t += h;
+        }
+    }
+
+    pub fn fallen(&self) -> bool {
+        for i in 0..self.p.n_links {
+            if self.s[1 + i].abs() > 0.5 {
+                return true;
+            }
+        }
+        false
+    }
+}
