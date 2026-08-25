@@ -63,29 +63,50 @@ impl App {
         }
     }
 
-    fn draw(&self) {
+    // screen positions of cart and every joint + pixels per metre
+    fn layout(&self) -> (Vec<Vec2>, f32, f32) {
+        let p = &self.sim.p;
+        let total_len: f64 = p.link_len.iter().sum();
+        let ground = screen_height() - 110.0;
+        let ppm = ((ground - 60.0) as f64 / (total_len * 1.03)) as f32;
+        let origin_x = screen_width() * 0.5;
+        let to_screen = |x: f64, y: f64| vec2(origin_x + (x as f32) * ppm, ground - 18.0 - (y as f32) * ppm);
+        let pts = p.joint_positions(&self.sim.s).iter().map(|&(x, y)| to_screen(x, y)).collect();
+        (pts, ppm, ground)
+    }
+
+    fn draw(&self, joints: &[Vec2], ppm: f32, ground: f32) {
         clear_background(BLACK);
         let p = &self.sim.p;
 
-        // ground
-        draw_line(0.0, 700.0, 1280.0, 700.0, 3.0, GRAY);
+        // rail with ticks every 10 cm
+        draw_line(0.0, ground, screen_width(), ground, 3.0, GRAY);
+        let origin_x = screen_width() * 0.5;
+        let first = (-(origin_x / ppm) as f64).floor() as i64;
+        let last = ((origin_x / ppm) as f64).ceil() as i64;
+        for m in first..=last {
+            for k in 0..10 {
+                let x = m as f64 + k as f64 * 0.1;
+                let sx = origin_x + (x as f32) * ppm;
+                let h = if k == 0 { 14.0 } else { 6.0 };
+                draw_line(sx, ground, sx, ground + h, 1.0, GRAY);
+                if k == 0 {
+                    draw_text(format!("{m} m"), sx + 3.0, ground + 28.0, 18.0, GRAY);
+                }
+            }
+        }
 
-        // cart (100 px per metre)
-        let cart_x = 640.0 + self.sim.s[0] as f32 * 100.0;
-        draw_rectangle(cart_x - 45.0, 670.0, 90.0, 30.0, DARKGRAY);
+        // cart
+        let cart = joints[0];
+        draw_rectangle(cart.x - 45.0, cart.y - 4.0, 90.0, 26.0, DARKGRAY);
 
         // links
-        let pts = p.joint_positions(&self.sim.s);
         for i in 0..p.n_links {
-            let x1 = 640.0 + pts[i].0 as f32 * 100.0;
-            let y1 = 670.0 - pts[i].1 as f32 * 100.0;
-            let x2 = 640.0 + pts[i + 1].0 as f32 * 100.0;
-            let y2 = 670.0 - pts[i + 1].1 as f32 * 100.0;
-            draw_line(x1, y1, x2, y2, 4.0, WHITE);
+            draw_line(joints[i].x, joints[i].y, joints[i + 1].x, joints[i + 1].y, 4.0, WHITE);
             if i == self.selected {
-                draw_circle(x2, y2, 8.0, ORANGE);
+                draw_circle(joints[i + 1].x, joints[i + 1].y, 6.0, ORANGE);
             } else {
-                draw_circle(x2, y2, 8.0, BLUE);
+                draw_circle(joints[i + 1].x, joints[i + 1].y, 6.0, BLUE);
             }
         }
 
@@ -116,7 +137,8 @@ async fn main() {
     loop {
         app.handle_input();
         app.advance(get_frame_time() as f64);
-        app.draw();
+        let (joints, ppm, ground) = app.layout();
+        app.draw(&joints, ppm, ground);
         next_frame().await
     }
 }
