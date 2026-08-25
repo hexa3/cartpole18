@@ -1,6 +1,15 @@
 use cartpole18::sim::Sim;
 use macroquad::prelude::*;
 
+const BG: Color = Color::new(0.07, 0.08, 0.10, 1.0);
+const RAIL: Color = Color::new(0.35, 0.37, 0.42, 1.0);
+const LINK: Color = Color::new(0.85, 0.87, 0.92, 1.0);
+const JOINT: Color = Color::new(0.30, 0.65, 1.00, 1.0);
+const SELECTED: Color = Color::new(1.00, 0.75, 0.20, 1.0);
+const PUSH: Color = Color::new(1.00, 0.35, 0.30, 1.0);
+const TEXT: Color = Color::new(0.80, 0.82, 0.86, 1.0);
+const DIM: Color = Color::new(0.50, 0.52, 0.56, 1.0);
+
 fn window_conf() -> Conf {
     Conf {
         window_title: "cart pendulum".to_owned(),
@@ -15,6 +24,7 @@ struct App {
     selected: usize,
     push_strength: f64,
     paused: bool,
+    view_x: f64,
 }
 
 impl App {
@@ -22,7 +32,7 @@ impl App {
         let mut sim = Sim::new();
         sim.reset(0.0175);
         let selected = sim.p.n_links - 1;
-        App { sim, selected, push_strength: 1e-6, paused: false }
+        App { sim, selected, push_strength: 1e-6, paused: false, view_x: 0.0 }
     }
 
     fn handle_input(&mut self) {
@@ -64,34 +74,42 @@ impl App {
     }
 
     // screen positions of cart and every joint + pixels per metre
-    fn layout(&self) -> (Vec<Vec2>, f32, f32) {
+    fn layout(&mut self) -> (Vec<Vec2>, f32, f32) {
         let p = &self.sim.p;
         let total_len: f64 = p.link_len.iter().sum();
         let ground = screen_height() - 110.0;
         let ppm = ((ground - 60.0) as f64 / (total_len * 1.03)) as f32;
+        // camera only follows the cart when it gets near the edge
+        let cart_x = self.sim.s[0];
+        let half_view = (screen_width() * 0.35 / ppm) as f64;
+        if (cart_x - self.view_x).abs() > half_view {
+            self.view_x += (cart_x - self.view_x) - half_view * (cart_x - self.view_x).signum();
+        }
         let origin_x = screen_width() * 0.5;
-        let to_screen = |x: f64, y: f64| vec2(origin_x + (x as f32) * ppm, ground - 18.0 - (y as f32) * ppm);
+        let to_screen = |x: f64, y: f64| {
+            vec2(origin_x + ((x - self.view_x) as f32) * ppm, ground - 18.0 - (y as f32) * ppm)
+        };
         let pts = p.joint_positions(&self.sim.s).iter().map(|&(x, y)| to_screen(x, y)).collect();
         (pts, ppm, ground)
     }
 
     fn draw(&self, joints: &[Vec2], ppm: f32, ground: f32) {
-        clear_background(BLACK);
+        clear_background(BG);
         let p = &self.sim.p;
 
         // rail with ticks every 10 cm
-        draw_line(0.0, ground, screen_width(), ground, 3.0, GRAY);
+        draw_line(0.0, ground, screen_width(), ground, 3.0, RAIL);
         let origin_x = screen_width() * 0.5;
-        let first = (-(origin_x / ppm) as f64).floor() as i64;
-        let last = ((origin_x / ppm) as f64).ceil() as i64;
+        let first = (self.view_x - (origin_x / ppm) as f64).floor() as i64;
+        let last = (self.view_x + (origin_x / ppm) as f64).ceil() as i64;
         for m in first..=last {
             for k in 0..10 {
                 let x = m as f64 + k as f64 * 0.1;
-                let sx = origin_x + (x as f32) * ppm;
+                let sx = origin_x + ((x - self.view_x) as f32) * ppm;
                 let h = if k == 0 { 14.0 } else { 6.0 };
-                draw_line(sx, ground, sx, ground + h, 1.0, GRAY);
+                draw_line(sx, ground, sx, ground + h, 1.0, RAIL);
                 if k == 0 {
-                    draw_text(format!("{m} m"), sx + 3.0, ground + 28.0, 18.0, GRAY);
+                    draw_text(format!("{m} m"), sx + 3.0, ground + 28.0, 18.0, DIM);
                 }
             }
         }
@@ -102,31 +120,28 @@ impl App {
 
         // links
         for i in 0..p.n_links {
-            draw_line(joints[i].x, joints[i].y, joints[i + 1].x, joints[i + 1].y, 4.0, WHITE);
-            if i == self.selected {
-                draw_circle(joints[i + 1].x, joints[i + 1].y, 6.0, ORANGE);
-            } else {
-                draw_circle(joints[i + 1].x, joints[i + 1].y, 6.0, BLUE);
-            }
+            draw_line(joints[i].x, joints[i].y, joints[i + 1].x, joints[i + 1].y, 4.0, LINK);
+            let c = if i == self.selected { SELECTED } else { JOINT };
+            draw_circle(joints[i + 1].x, joints[i + 1].y, 6.0, c);
         }
 
-        draw_text(&format!("angle = {:.3} deg", self.sim.s[1] * 180.0 / 3.14159), 20.0, 30.0, 24.0, WHITE);
+        draw_text(&format!("angle = {:.3} deg", self.sim.s[1] * 180.0 / 3.14159), 20.0, 30.0, 24.0, TEXT);
         draw_text(
             &format!("force = {:.2} N (max {} N)", self.sim.u, self.sim.max_force),
             20.0,
             55.0,
             24.0,
-            WHITE,
+            TEXT,
         );
         draw_text(
             &format!("link {} selected, push {:e} N", self.selected + 1, self.push_strength),
             20.0,
             80.0,
             24.0,
-            ORANGE,
+            SELECTED,
         );
         if self.sim.fallen() {
-            draw_text("FALLEN - press R", 20.0, 105.0, 24.0, RED);
+            draw_text("FALLEN - press R", 20.0, 105.0, 24.0, PUSH);
         }
     }
 }
