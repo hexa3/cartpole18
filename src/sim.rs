@@ -65,12 +65,12 @@ impl Sim {
         }
     }
 
+    pub fn max_abs_angle(&self) -> f64 {
+        (1..=self.p.n_links).map(|i| self.s[i].abs()).fold(0.0, f64::max)
+    }
+
+    // also counts as fallen if the numbers blew up to NaN
     pub fn fallen(&self) -> bool {
-        for i in 0..self.p.n_links {
-            if self.s[1 + i].abs() > 0.5 {
-                return true;
-            }
-        }
-        false
+        !self.s.iter().all(|v| v.is_finite()) || self.max_abs_angle() > 0.5
     }
 }

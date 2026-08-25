@@ -46,24 +46,25 @@ impl Params {
         2 * self.dof()
     }
 
-    // mass of everything above link i (including i)
+    // mass of everything from link i upwards
     fn tail_masses(&self) -> Vec<f64> {
-        let mut tmp = vec![0.0; self.n_links];
-        for i in 0..self.n_links {
-            for j in i..self.n_links {
-                tmp[i] += self.link_mass[j];
-            }
+        let mut mu = vec![0.0; self.n_links];
+        let mut acc = 0.0;
+        for i in (0..self.n_links).rev() {
+            acc += self.link_mass[i];
+            mu[i] = acc;
         }
-        tmp
+        mu
     }
 
     pub fn joint_positions(&self, s: &DVector<f64>) -> Vec<(f64, f64)> {
-        let mut pts = Vec::new();
+        let mut pts = Vec::with_capacity(self.n_links + 1);
         let (mut px, mut py) = (s[0], 0.0);
         pts.push((px, py));
         for i in 0..self.n_links {
-            px += self.link_len[i] * s[1 + i].sin();
-            py += self.link_len[i] * s[1 + i].cos();
+            let th = s[1 + i];
+            px += self.link_len[i] * th.sin();
+            py += self.link_len[i] * th.cos();
             pts.push((px, py));
         }
         pts
@@ -80,53 +81,57 @@ pub struct Push {
 pub fn deriv(p: &Params, s: &DVector<f64>, u: f64, push: Option<Push>) -> DVector<f64> {
     let n = p.n_links;
     let d = p.dof();
-    let tmp = p.tail_masses();
+    let mu = p.tail_masses();
     let l = &p.link_len;
+    let th = |i: usize| s[1 + i];
+    let om = |i: usize| s[d + 1 + i];
 
-    // M * qdd = rhs
-    let mut aa = DMatrix::<f64>::zeros(d, d);
-    let mut thing = DVector::<f64>::zeros(d);
-    aa[(0, 0)] = p.cart_mass + tmp[0];
-    thing[0] = u - p.cart_damping * s[d];
+    let mut m = DMatrix::<f64>::zeros(d, d);
+    let mut rhs = DVector::<f64>::zeros(d);
+
+    m[(0, 0)] = p.cart_mass + mu[0];
+    rhs[0] = u - p.cart_damping * s[d];
     for j in 0..n {
-        aa[(0, 1 + j)] = tmp[j] * l[j] * s[1 + j].cos();
-        aa[(1 + j, 0)] = aa[(0, 1 + j)];
-        thing[0] += tmp[j] * l[j] * s[1 + j].sin() * s[d + 1 + j] * s[d + 1 + j];
+        let c = mu[j] * l[j];
+        m[(0, 1 + j)] = c * th(j).cos();
+        m[(1 + j, 0)] = m[(0, 1 + j)];
+        rhs[0] += c * th(j).sin() * om(j) * om(j);
     }
+
     for i in 0..n {
         for j in 0..n {
-            let c = tmp[i.max(j)] * l[i] * l[j];
-            aa[(1 + i, 1 + j)] = c * (s[1 + i] - s[1 + j]).cos();
-            thing[1 + i] -= c * (s[1 + i] - s[1 + j]).sin() * s[d + 1 + j] * s[d + 1 + j];
+            let c = mu[i.max(j)] * l[i] * l[j];
+            let dth = th(i) - th(j);
+            m[(1 + i, 1 + j)] = c * dth.cos();
+            rhs[1 + i] -= c * dth.sin() * om(j) * om(j);
         }
-        thing[1 + i] += tmp[i] * p.g * l[i] * s[1 + i].sin();
+        rhs[1 + i] += mu[i] * p.g * l[i] * th(i).sin();
 
         // joint friction works on the relative rates
-        let below = if i == 0 { 0.0 } else { s[d + i] };
-        thing[1 + i] -= p.joint_damping * (s[d + 1 + i] - below);
+        let below = if i == 0 { 0.0 } else { om(i - 1) };
+        rhs[1 + i] -= p.joint_damping * (om(i) - below);
         if i + 1 < n {
-            thing[1 + i] += p.joint_damping * (s[d + 2 + i] - s[d + 1 + i]);
+            rhs[1 + i] += p.joint_damping * (om(i + 1) - om(i));
         }
     }
+
     if let Some(push) = push {
         // virtual work of the push force
-        thing[0] += push.force;
-        for i in 0..=push.link {
-            thing[1 + i] += push.force * l[i] * s[1 + i].cos();
+        rhs[0] += push.force;
+        for i in 0..=push.link.min(n - 1) {
+            rhs[1 + i] += push.force * l[i] * th(i).cos();
         }
     }
 
     // M should always be positive definite, if not the sim already blew up
-    let qdd = match aa.cholesky() {
-        Some(ch) => ch.solve(&thing),
+    let acc = match m.cholesky() {
+        Some(ch) => ch.solve(&rhs),
         None => DVector::from_element(d, f64::NAN),
     };
 
     let mut ds = DVector::<f64>::zeros(2 * d);
-    for i in 0..d {
-        ds[i] = s[d + i];
-        ds[d + i] = qdd[i];
-    }
+    ds.rows_mut(0, d).copy_from(&s.rows(d, d));
+    ds.rows_mut(d, d).copy_from(&acc);
     ds
 }
 
