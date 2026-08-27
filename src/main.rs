@@ -7,6 +7,7 @@ const LINK: Color = Color::new(0.85, 0.87, 0.92, 1.0);
 const JOINT: Color = Color::new(0.30, 0.65, 1.00, 1.0);
 const SELECTED: Color = Color::new(1.00, 0.75, 0.20, 1.0);
 const PUSH: Color = Color::new(1.00, 0.35, 0.30, 1.0);
+const MOTOR: Color = Color::new(0.35, 0.85, 0.55, 1.0);
 const TEXT: Color = Color::new(0.80, 0.82, 0.86, 1.0);
 const DIM: Color = Color::new(0.50, 0.52, 0.56, 1.0);
 
@@ -114,9 +115,14 @@ impl App {
             }
         }
 
-        // cart
+        // cart and an arrow for the motor force
         let cart = joints[0];
-        draw_rectangle(cart.x - 45.0, cart.y - 4.0, 90.0, 26.0, DARKGRAY);
+        draw_rectangle(cart.x - 45.0, cart.y - 4.0, 90.0, 26.0, Color::new(0.22, 0.25, 0.31, 1.0));
+        draw_rectangle_lines(cart.x - 45.0, cart.y - 4.0, 90.0, 26.0, 2.0, RAIL);
+        let arrow_len = (self.sim.u / self.sim.max_force) as f32 * 160.0;
+        if arrow_len.abs() > 1.0 {
+            draw_arrow(vec2(cart.x, cart.y + 9.0), vec2(cart.x + arrow_len, cart.y + 9.0), MOTOR, 4.0);
+        }
 
         // links
         for i in 0..p.n_links {
@@ -144,6 +150,13 @@ impl App {
             draw_text("FALLEN - press R", 20.0, 105.0, 24.0, PUSH);
         }
     }
+}
+
+fn draw_arrow(from: Vec2, to: Vec2, color: Color, thickness: f32) {
+    draw_line(from.x, from.y, to.x, to.y, thickness, color);
+    let dir = (to - from).normalize_or_zero();
+    let side = vec2(-dir.y, dir.x);
+    draw_triangle(to + dir * 6.0, to - dir * 10.0 + side * 8.0, to - dir * 10.0 - side * 8.0, color);
 }
 
 #[macroquad::main(window_conf)]
