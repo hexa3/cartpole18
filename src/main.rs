@@ -124,11 +124,27 @@ impl App {
             draw_arrow(vec2(cart.x, cart.y + 9.0), vec2(cart.x + arrow_len, cart.y + 9.0), MOTOR, 4.0);
         }
 
-        // links
+        // links, heavier ones drawn thicker
+        let m_max = p.link_mass.iter().cloned().fold(0.0, f64::max);
         for i in 0..p.n_links {
-            draw_line(joints[i].x, joints[i].y, joints[i + 1].x, joints[i + 1].y, 4.0, LINK);
+            let w = 2.0 + 5.0 * (p.link_mass[i] / m_max) as f32;
+            draw_line(joints[i].x, joints[i].y, joints[i + 1].x, joints[i + 1].y, w, LINK);
+        }
+        draw_circle(cart.x, cart.y, 5.0, JOINT);
+        for i in 0..p.n_links {
+            let j = joints[i + 1];
+            let r = 3.0 + 5.0 * (p.link_mass[i] / m_max).cbrt() as f32;
             let c = if i == self.selected { SELECTED } else { JOINT };
-            draw_circle(joints[i + 1].x, joints[i + 1].y, 6.0, c);
+            draw_circle(j.x, j.y, r, c);
+        }
+        let sel = joints[self.selected + 1];
+        draw_circle_lines(sel.x, sel.y, 14.0, 2.0, SELECTED);
+
+        // show the push while its happening
+        if let Some((push, _)) = self.sim.push {
+            let j = joints[push.link + 1];
+            let dir = push.force.signum() as f32;
+            draw_arrow(vec2(j.x - dir * 90.0, j.y), vec2(j.x - dir * 14.0, j.y), PUSH, 4.0);
         }
 
         draw_text(&format!("angle = {:.3} deg", self.sim.s[1] * 180.0 / 3.14159), 20.0, 30.0, 24.0, TEXT);
