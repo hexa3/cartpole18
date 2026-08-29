@@ -36,7 +36,7 @@ impl App {
         App { sim, selected, push_strength: 1e-6, paused: false, view_x: 0.0 }
     }
 
-    fn handle_input(&mut self) {
+    fn handle_input(&mut self, joints: &[Vec2]) {
         let n = self.sim.p.n_links;
         if is_key_pressed(KeyCode::R) {
             self.sim.reset(0.0175);
@@ -61,6 +61,15 @@ impl App {
         }
         if is_key_pressed(KeyCode::Space) {
             self.paused = !self.paused;
+        }
+        // click near a joint to select it
+        if is_mouse_button_pressed(MouseButton::Left) {
+            let m = Vec2::from(mouse_position());
+            for (i, j) in joints.iter().enumerate() {
+                if j.distance(m) < 40.0 {
+                    self.selected = i;
+                }
+            }
         }
     }
 
@@ -179,7 +188,8 @@ fn draw_arrow(from: Vec2, to: Vec2, color: Color, thickness: f32) {
 async fn main() {
     let mut app = App::new();
     loop {
-        app.handle_input();
+        let (joints, _, _) = app.layout();
+        app.handle_input(&joints);
         app.advance(get_frame_time() as f64);
         let (joints, ppm, ground) = app.layout();
         app.draw(&joints, ppm, ground);
