@@ -65,10 +65,16 @@ impl App {
         // click near a joint to select it
         if is_mouse_button_pressed(MouseButton::Left) {
             let m = Vec2::from(mouse_position());
-            for (i, j) in joints.iter().enumerate() {
-                if j.distance(m) < 40.0 {
-                    self.selected = i;
-                }
+            // joints[0] is the cart, joint k is the end of link k-1
+            if let Some((i, d)) = joints
+                .iter()
+                .enumerate()
+                .skip(1)
+                .map(|(i, j)| (i - 1, j.distance(m)))
+                .min_by(|a, b| a.1.total_cmp(&b.1))
+                && d < 40.0
+            {
+                self.selected = i;
             }
         }
     }
@@ -156,24 +162,42 @@ impl App {
             draw_arrow(vec2(j.x - dir * 90.0, j.y), vec2(j.x - dir * 14.0, j.y), PUSH, 4.0);
         }
 
-        draw_text(&format!("angle = {:.3} deg", self.sim.s[1] * 180.0 / 3.14159), 20.0, 30.0, 24.0, TEXT);
-        draw_text(
-            &format!("force = {:.2} N (max {} N)", self.sim.u, self.sim.max_force),
-            20.0,
-            55.0,
-            24.0,
-            TEXT,
-        );
-        draw_text(
-            &format!("link {} selected, push {:e} N", self.selected + 1, self.push_strength),
-            20.0,
-            80.0,
-            24.0,
+        self.draw_hud();
+    }
+
+    fn draw_hud(&self) {
+        let sim = &self.sim;
+        let mut y = 30.0;
+        let mut line = |s: &str, c: Color| {
+            draw_text(s, 20.0, y, 22.0, c);
+            y += 24.0;
+        };
+        let status = if sim.fallen() {
+            ("FALLEN - press R to reset", PUSH)
+        } else if self.paused {
+            ("PAUSED", SELECTED)
+        } else {
+            ("BALANCING", MOTOR)
+        };
+        line(status.0, status.1);
+        line(&format!("t = {:.2} s", sim.t), TEXT);
+        line(&format!("cart x = {:+.3} m   v = {:+.3} m/s", sim.s[0], sim.s[sim.p.dof()]), TEXT);
+        line(&format!("motor force = {:+7.2} N   (limit {:.0} N)", sim.u, sim.max_force), TEXT);
+        line(&format!("max link tilt = {:.3} deg", sim.max_abs_angle().to_degrees()), TEXT);
+        line(
+            &format!("selected link {}   push = {}", self.selected + 1, fmt_force(self.push_strength)),
             SELECTED,
         );
-        if self.sim.fallen() {
-            draw_text("FALLEN - press R", 20.0, 105.0, 24.0, PUSH);
-        }
+    }
+}
+
+fn fmt_force(f: f64) -> String {
+    if f >= 1e-3 {
+        format!("{:.2} mN", f * 1e3)
+    } else if f >= 1e-6 {
+        format!("{:.2} uN", f * 1e6)
+    } else {
+        format!("{:.2} nN", f * 1e9)
     }
 }
 
