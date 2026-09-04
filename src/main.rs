@@ -24,6 +24,7 @@ struct App {
     sim: Sim,
     selected: usize,
     push_strength: f64,
+    slow_mo: bool,
     paused: bool,
     view_x: f64,
 }
@@ -33,7 +34,7 @@ impl App {
         let mut sim = Sim::new();
         sim.reset(0.0175);
         let selected = sim.p.n_links - 1;
-        App { sim, selected, push_strength: 1e-6, paused: false, view_x: 0.0 }
+        App { sim, selected, push_strength: 1e-6, slow_mo: false, paused: false, view_x: 0.0 }
     }
 
     fn handle_input(&mut self, joints: &[Vec2]) {
@@ -62,6 +63,9 @@ impl App {
         if is_key_pressed(KeyCode::Space) {
             self.paused = !self.paused;
         }
+        if is_key_pressed(KeyCode::S) {
+            self.slow_mo = !self.slow_mo;
+        }
         // click near a joint to select it
         if is_mouse_button_pressed(MouseButton::Left) {
             let m = Vec2::from(mouse_position());
@@ -83,7 +87,8 @@ impl App {
         if self.paused || self.sim.fallen() {
             return;
         }
-        let steps = (dt / 0.001) as usize;
+        let speed = if self.slow_mo { 0.2 } else { 1.0 };
+        let steps = (dt * speed / 0.001) as usize;
         for _ in 0..steps {
             self.sim.step();
         }
@@ -180,7 +185,7 @@ impl App {
             ("BALANCING", MOTOR)
         };
         line(status.0, status.1);
-        line(&format!("t = {:.2} s", sim.t), TEXT);
+        line(&format!("t = {:.2} s{}", sim.t, if self.slow_mo { "   (slow motion x0.2)" } else { "" }), TEXT);
         line(&format!("cart x = {:+.3} m   v = {:+.3} m/s", sim.s[0], sim.s[sim.p.dof()]), TEXT);
         line(&format!("motor force = {:+7.2} N   (limit {:.0} N)", sim.u, sim.max_force), TEXT);
         line(&format!("max link tilt = {:.3} deg", sim.max_abs_angle().to_degrees()), TEXT);
@@ -188,6 +193,17 @@ impl App {
             &format!("selected link {}   push = {}", self.selected + 1, fmt_force(self.push_strength)),
             SELECTED,
         );
+
+        let help = [
+            "<- / ->  push selected link",
+            "up / down or click  select link",
+            "+ / -  push strength",
+            "S  slow motion    Space  pause    R  reset",
+        ];
+        for (k, h) in help.iter().enumerate() {
+            let w = measure_text(h, None, 18, 1.0).width;
+            draw_text(h, screen_width() - w - 20.0, 26.0 + 22.0 * k as f32, 18.0, DIM);
+        }
     }
 }
 
