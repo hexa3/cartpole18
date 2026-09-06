@@ -1,4 +1,4 @@
-use cartpole18::sim::Sim;
+use cartpole18::sim::{Sim, CTRL_DT};
 use macroquad::prelude::*;
 
 const BG: Color = Color::new(0.07, 0.08, 0.10, 1.0);
@@ -26,6 +26,7 @@ struct App {
     push_strength: f64,
     slow_mo: bool,
     paused: bool,
+    accumulator: f64,
     view_x: f64,
 }
 
@@ -34,7 +35,7 @@ impl App {
         let mut sim = Sim::new();
         sim.reset(0.0175);
         let selected = sim.p.n_links - 1;
-        App { sim, selected, push_strength: 1e-6, slow_mo: false, paused: false, view_x: 0.0 }
+        App { sim, selected, push_strength: 1e-6, slow_mo: false, paused: false, accumulator: 0.0, view_x: 0.0 }
     }
 
     fn handle_input(&mut self, joints: &[Vec2]) {
@@ -83,14 +84,19 @@ impl App {
         }
     }
 
-    fn advance(&mut self, dt: f64) {
+    fn advance(&mut self, frame_dt: f64) {
         if self.paused || self.sim.fallen() {
             return;
         }
         let speed = if self.slow_mo { 0.2 } else { 1.0 };
-        let steps = (dt * speed / 0.001) as usize;
-        for _ in 0..steps {
+        // keep leftover time for next frame, and dont try to catch up after a long hitch
+        self.accumulator += frame_dt.min(0.05) * speed;
+        while self.accumulator >= CTRL_DT {
+            self.accumulator -= CTRL_DT;
             self.sim.step();
+            if self.sim.fallen() {
+                break;
+            }
         }
     }
 
