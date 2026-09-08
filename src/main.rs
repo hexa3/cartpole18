@@ -24,6 +24,8 @@ struct App {
     sim: Sim,
     selected: usize,
     push_strength: f64,
+    gusts: bool,
+    next_gust: f64,
     slow_mo: bool,
     paused: bool,
     accumulator: f64,
@@ -35,7 +37,7 @@ impl App {
         let mut sim = Sim::new();
         sim.reset(0.0175);
         let selected = sim.p.n_links - 1;
-        App { sim, selected, push_strength: 1e-6, slow_mo: false, paused: false, accumulator: 0.0, view_x: 0.0 }
+        App { sim, selected, push_strength: 1e-6, gusts: false, next_gust: 3.0, slow_mo: false, paused: false, accumulator: 0.0, view_x: 0.0 }
     }
 
     fn handle_input(&mut self, joints: &[Vec2]) {
@@ -63,6 +65,10 @@ impl App {
         }
         if is_key_pressed(KeyCode::Space) {
             self.paused = !self.paused;
+        }
+        if is_key_pressed(KeyCode::G) {
+            self.gusts = !self.gusts;
+            self.next_gust = self.sim.t + 0.5;
         }
         if is_key_pressed(KeyCode::S) {
             self.slow_mo = !self.slow_mo;
@@ -93,6 +99,13 @@ impl App {
         self.accumulator += frame_dt.min(0.05) * speed;
         while self.accumulator >= CTRL_DT {
             self.accumulator -= CTRL_DT;
+            // random push on a random link every few seconds
+            if self.gusts && self.sim.t >= self.next_gust {
+                let link = rand::gen_range(0, self.sim.p.n_links);
+                let sign = if rand::gen_range(0, 2) == 0 { -1.0 } else { 1.0 };
+                self.sim.apply_push(link, sign * self.push_strength);
+                self.next_gust = self.sim.t + 3.0;
+            }
             self.sim.step();
             if self.sim.fallen() {
                 break;
@@ -199,11 +212,15 @@ impl App {
             &format!("selected link {}   push = {}", self.selected + 1, fmt_force(self.push_strength)),
             SELECTED,
         );
+        if self.gusts {
+            line("random gusts ON", PUSH);
+        }
 
         let help = [
             "<- / ->  push selected link",
             "up / down or click  select link",
             "+ / -  push strength",
+            "G  random gusts",
             "S  slow motion    Space  pause    R  reset",
         ];
         for (k, h) in help.iter().enumerate() {
