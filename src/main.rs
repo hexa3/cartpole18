@@ -26,6 +26,7 @@ struct App {
     push_strength: f64,
     gusts: bool,
     next_gust: f64,
+    exaggeration: f64,
     slow_mo: bool,
     paused: bool,
     accumulator: f64,
@@ -37,7 +38,7 @@ impl App {
         let mut sim = Sim::new();
         sim.reset(0.0175);
         let selected = sim.p.n_links - 1;
-        App { sim, selected, push_strength: 1e-6, gusts: false, next_gust: 3.0, slow_mo: false, paused: false, accumulator: 0.0, view_x: 0.0 }
+        App { sim, selected, push_strength: 1e-6, gusts: false, next_gust: 3.0, exaggeration: 1.0, slow_mo: false, paused: false, accumulator: 0.0, view_x: 0.0 }
     }
 
     fn handle_input(&mut self, joints: &[Vec2]) {
@@ -69,6 +70,13 @@ impl App {
         if is_key_pressed(KeyCode::G) {
             self.gusts = !self.gusts;
             self.next_gust = self.sim.t + 0.5;
+        }
+        if is_key_pressed(KeyCode::V) {
+            self.exaggeration = match self.exaggeration as u32 {
+                1 => 5.0,
+                5 => 20.0,
+                _ => 1.0,
+            };
         }
         if is_key_pressed(KeyCode::S) {
             self.slow_mo = !self.slow_mo;
@@ -129,7 +137,15 @@ impl App {
         let to_screen = |x: f64, y: f64| {
             vec2(origin_x + ((x - self.view_x) as f32) * ppm, ground - 18.0 - (y as f32) * ppm)
         };
-        let pts = p.joint_positions(&self.sim.s).iter().map(|&(x, y)| to_screen(x, y)).collect();
+        // bends are tiny so they can be exaggerated, only for drawing
+        let mut pts = vec![to_screen(cart_x, 0.0)];
+        let (mut x, mut y) = (cart_x, 0.0);
+        for i in 0..p.n_links {
+            let th = self.sim.s[1 + i] * self.exaggeration;
+            x += p.link_len[i] * th.sin();
+            y += p.link_len[i] * th.cos();
+            pts.push(to_screen(x, y));
+        }
         (pts, ppm, ground)
     }
 
@@ -215,12 +231,15 @@ impl App {
         if self.gusts {
             line("random gusts ON", PUSH);
         }
+        if self.exaggeration > 1.0 {
+            line(&format!("drawing bends exaggerated x{}", self.exaggeration), SELECTED);
+        }
 
         let help = [
             "<- / ->  push selected link",
             "up / down or click  select link",
             "+ / -  push strength",
-            "G  random gusts",
+            "G  random gusts    V  exaggerate bends",
             "S  slow motion    Space  pause    R  reset",
         ];
         for (k, h) in help.iter().enumerate() {
