@@ -1,5 +1,6 @@
 use cartpole18::sim::{Sim, CTRL_DT};
 use macroquad::prelude::*;
+use std::collections::VecDeque;
 
 const BG: Color = Color::new(0.07, 0.08, 0.10, 1.0);
 const RAIL: Color = Color::new(0.35, 0.37, 0.42, 1.0);
@@ -10,6 +11,9 @@ const PUSH: Color = Color::new(1.00, 0.35, 0.30, 1.0);
 const MOTOR: Color = Color::new(0.35, 0.85, 0.55, 1.0);
 const TEXT: Color = Color::new(0.80, 0.82, 0.86, 1.0);
 const DIM: Color = Color::new(0.50, 0.52, 0.56, 1.0);
+
+const HISTORY_SECS: f64 = 8.0;
+const HISTORY_DT: f64 = 0.01;
 
 fn window_conf() -> Conf {
     Conf {
@@ -31,6 +35,9 @@ struct App {
     paused: bool,
     accumulator: f64,
     view_x: f64,
+    // (motor force, max tilt) for the charts
+    history: VecDeque<(f64, f64)>,
+    next_sample: f64,
 }
 
 impl App {
@@ -38,7 +45,7 @@ impl App {
         let mut sim = Sim::new();
         sim.reset(0.0175);
         let selected = sim.p.n_links - 1;
-        App { sim, selected, push_strength: 1e-6, gusts: false, next_gust: 3.0, exaggeration: 1.0, slow_mo: false, paused: false, accumulator: 0.0, view_x: 0.0 }
+        App { sim, selected, push_strength: 1e-6, gusts: false, next_gust: 3.0, exaggeration: 1.0, slow_mo: false, paused: false, accumulator: 0.0, view_x: 0.0, history: VecDeque::new(), next_sample: 0.0 }
     }
 
     fn handle_input(&mut self, joints: &[Vec2]) {
@@ -115,6 +122,13 @@ impl App {
                 self.next_gust = self.sim.t + 3.0;
             }
             self.sim.step();
+            if self.sim.t >= self.next_sample {
+                self.next_sample += HISTORY_DT;
+                self.history.push_back((self.sim.u, self.sim.max_abs_angle()));
+                if self.history.len() > (HISTORY_SECS / HISTORY_DT) as usize {
+                    self.history.pop_front();
+                }
+            }
             if self.sim.fallen() {
                 break;
             }
@@ -246,6 +260,10 @@ impl App {
             let w = measure_text(h, None, 18, 1.0).width;
             draw_text(h, screen_width() - w - 20.0, 26.0 + 22.0 * k as f32, 18.0, DIM);
         }
+
+        // chart of the motor force
+        let values: Vec<f64> = self.history.iter().map(|s| s.0 / sim.max_force).collect();
+        strip_chart(&values, screen_width() - 340.0, 150.0, 320.0, 70.0, MOTOR, "motor force");
     }
 }
 
@@ -264,6 +282,21 @@ fn draw_arrow(from: Vec2, to: Vec2, color: Color, thickness: f32) {
     let dir = (to - from).normalize_or_zero();
     let side = vec2(-dir.y, dir.x);
     draw_triangle(to + dir * 6.0, to - dir * 10.0 + side * 8.0, to - dir * 10.0 - side * 8.0, color);
+}
+
+// values are between -1 and 1
+fn strip_chart(values: &[f64], x: f32, y: f32, w: f32, h: f32, color: Color, label: &str) {
+    draw_rectangle(x, y, w, h, Color::new(1.0, 1.0, 1.0, 0.04));
+    draw_rectangle_lines(x, y, w, h, 1.0, Color::new(1.0, 1.0, 1.0, 0.15));
+    draw_text(label, x, y - 6.0, 16.0, DIM);
+    let baseline = y + h / 2.0;
+    draw_line(x, baseline, x + w, baseline, 1.0, Color::new(1.0, 1.0, 1.0, 0.12));
+    let cap = (HISTORY_SECS / HISTORY_DT) as f32;
+    let point = |i: usize, v: f64| vec2(x + w * i as f32 / cap, baseline - (v.clamp(-1.0, 1.0) as f32) * h / 2.0);
+    for (i, pair) in values.windows(2).enumerate() {
+        let (a, b) = (point(i, pair[0]), point(i + 1, pair[1]));
+        draw_line(a.x, a.y, b.x, b.y, 1.5, color);
+    }
 }
 
 #[macroquad::main(window_conf)]
