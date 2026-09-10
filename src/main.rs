@@ -38,6 +38,7 @@ struct App {
     // (motor force, max tilt) for the charts
     history: VecDeque<(f64, f64)>,
     next_sample: f64,
+    peak_force: f64,
 }
 
 impl App {
@@ -45,7 +46,7 @@ impl App {
         let mut sim = Sim::new();
         sim.reset(0.0175);
         let selected = sim.p.n_links - 1;
-        App { sim, selected, push_strength: 1e-6, gusts: false, next_gust: 3.0, exaggeration: 1.0, slow_mo: false, paused: false, accumulator: 0.0, view_x: 0.0, history: VecDeque::new(), next_sample: 0.0 }
+        App { sim, selected, push_strength: 1e-6, gusts: false, next_gust: 3.0, exaggeration: 1.0, slow_mo: false, paused: false, accumulator: 0.0, view_x: 0.0, history: VecDeque::new(), next_sample: 0.0, peak_force: 0.0 }
     }
 
     fn handle_input(&mut self, joints: &[Vec2]) {
@@ -118,10 +119,12 @@ impl App {
             if self.gusts && self.sim.t >= self.next_gust {
                 let link = rand::gen_range(0, self.sim.p.n_links);
                 let sign = if rand::gen_range(0, 2) == 0 { -1.0 } else { 1.0 };
-                self.sim.apply_push(link, sign * self.push_strength);
+                let mag = self.push_strength * rand::gen_range(0.4, 1.0);
+                self.sim.apply_push(link, sign * mag);
                 self.next_gust = self.sim.t + 3.0;
             }
             self.sim.step();
+            self.peak_force = self.peak_force.max(self.sim.u.abs());
             if self.sim.t >= self.next_sample {
                 self.next_sample += HISTORY_DT;
                 self.history.push_back((self.sim.u, self.sim.max_abs_angle()));
@@ -236,7 +239,7 @@ impl App {
         line(status.0, status.1);
         line(&format!("t = {:.2} s{}", sim.t, if self.slow_mo { "   (slow motion x0.2)" } else { "" }), TEXT);
         line(&format!("cart x = {:+.3} m   v = {:+.3} m/s", sim.s[0], sim.s[sim.p.dof()]), TEXT);
-        line(&format!("motor force = {:+7.2} N   (limit {:.0} N)", sim.u, sim.max_force), TEXT);
+        line(&format!("motor force = {:+7.2} N   (limit {:.0} N, peak {:.1} N)", sim.u, sim.max_force, self.peak_force), TEXT);
         line(&format!("max link tilt = {:.3} deg", sim.max_abs_angle().to_degrees()), TEXT);
         line(
             &format!("selected link {}   push = {}", self.selected + 1, fmt_force(self.push_strength)),
@@ -261,9 +264,23 @@ impl App {
             draw_text(h, screen_width() - w - 20.0, 26.0 + 22.0 * k as f32, 18.0, DIM);
         }
 
-        // chart of the motor force
-        let values: Vec<f64> = self.history.iter().map(|s| s.0 / sim.max_force).collect();
-        strip_chart(&values, screen_width() - 340.0, 150.0, 320.0, 70.0, MOTOR, "motor force");
+        // strip charts
+        let w = 320.0;
+        let h = 70.0;
+        let x0 = screen_width() - w - 20.0;
+        let y_force = 150.0;
+        let y_angle = y_force + h + 30.0;
+        let max_angle = self.history.iter().map(|s| s.1).fold(1e-4, f64::max);
+        strip_chart(
+            &self.history.iter().map(|s| s.0 / sim.max_force).collect::<Vec<_>>(),
+            x0, y_force, w, h, true, MOTOR,
+            &format!("motor force (±{:.0} N)", sim.max_force),
+        );
+        strip_chart(
+            &self.history.iter().map(|s| s.1 / max_angle).collect::<Vec<_>>(),
+            x0, y_angle, w, h, false, SELECTED,
+            &format!("max link tilt (0 - {:.2} deg)", max_angle.to_degrees()),
+        );
     }
 }
 
@@ -284,15 +301,17 @@ fn draw_arrow(from: Vec2, to: Vec2, color: Color, thickness: f32) {
     draw_triangle(to + dir * 6.0, to - dir * 10.0 + side * 8.0, to - dir * 10.0 - side * 8.0, color);
 }
 
-// values are between -1 and 1
-fn strip_chart(values: &[f64], x: f32, y: f32, w: f32, h: f32, color: Color, label: &str) {
+// values are between -1 and 1 (symmetric) or 0 and 1
+#[allow(clippy::too_many_arguments)]
+fn strip_chart(values: &[f64], x: f32, y: f32, w: f32, h: f32, symmetric: bool, color: Color, label: &str) {
     draw_rectangle(x, y, w, h, Color::new(1.0, 1.0, 1.0, 0.04));
     draw_rectangle_lines(x, y, w, h, 1.0, Color::new(1.0, 1.0, 1.0, 0.15));
     draw_text(label, x, y - 6.0, 16.0, DIM);
-    let baseline = y + h / 2.0;
+    let baseline = if symmetric { y + h / 2.0 } else { y + h };
     draw_line(x, baseline, x + w, baseline, 1.0, Color::new(1.0, 1.0, 1.0, 0.12));
     let cap = (HISTORY_SECS / HISTORY_DT) as f32;
-    let point = |i: usize, v: f64| vec2(x + w * i as f32 / cap, baseline - (v.clamp(-1.0, 1.0) as f32) * h / 2.0);
+    let scale = if symmetric { h / 2.0 } else { h };
+    let point = |i: usize, v: f64| vec2(x + w * i as f32 / cap, baseline - (v.clamp(-1.0, 1.0) as f32) * scale);
     for (i, pair) in values.windows(2).enumerate() {
         let (a, b) = (point(i, pair[0]), point(i + 1, pair[1]));
         draw_line(a.x, a.y, b.x, b.y, 1.5, color);
