@@ -20,6 +20,7 @@ fn window_conf() -> Conf {
         window_title: "cart pendulum".to_owned(),
         window_width: 1280,
         window_height: 900,
+        high_dpi: true,
         ..Default::default()
     }
 }
@@ -116,7 +117,7 @@ impl App {
         while self.accumulator >= CTRL_DT {
             self.accumulator -= CTRL_DT;
             // random push on a random link every few seconds
-            if self.gusts && self.sim.t >= self.next_gust {
+            if self.gusts && self.sim.t >= self.next_gust && self.sim.push.is_none() {
                 let link = rand::gen_range(0, self.sim.p.n_links);
                 let sign = if rand::gen_range(0, 2) == 0 { -1.0 } else { 1.0 };
                 let mag = self.push_strength * rand::gen_range(0.4, 1.0);
