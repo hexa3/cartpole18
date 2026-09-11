@@ -1,4 +1,4 @@
-use cartpole18::sim::{Sim, CTRL_DT};
+use cartpole18::sim::{Sim, CTRL_DT, PUSH_DURATION};
 use macroquad::prelude::*;
 use std::collections::VecDeque;
 
@@ -14,10 +14,12 @@ const DIM: Color = Color::new(0.50, 0.52, 0.56, 1.0);
 
 const HISTORY_SECS: f64 = 8.0;
 const HISTORY_DT: f64 = 0.01;
+const GUST_PERIOD: f64 = 3.0;
+const START_LEAN_DEG: f64 = 1.0;
 
 fn window_conf() -> Conf {
     Conf {
-        window_title: "cart pendulum".to_owned(),
+        window_title: "18-link cart pendulum".to_owned(),
         window_width: 1280,
         window_height: 900,
         high_dpi: true,
@@ -45,36 +47,44 @@ struct App {
 impl App {
     fn new() -> Self {
         let mut sim = Sim::new();
-        sim.reset(0.0175);
+        sim.reset(START_LEAN_DEG.to_radians());
         let selected = sim.p.n_links - 1;
-        App { sim, selected, push_strength: 1e-6, gusts: false, next_gust: 3.0, exaggeration: 1.0, slow_mo: false, paused: false, accumulator: 0.0, view_x: 0.0, history: VecDeque::new(), next_sample: 0.0, peak_force: 0.0 }
+        Self {
+            sim,
+            selected,
+            push_strength: 1e-6,
+            gusts: false,
+            next_gust: GUST_PERIOD,
+            exaggeration: 1.0,
+            slow_mo: false,
+            paused: false,
+            accumulator: 0.0,
+            view_x: 0.0,
+            history: VecDeque::new(),
+            next_sample: 0.0,
+            peak_force: 0.0,
+        }
+    }
+
+    fn reset(&mut self) {
+        self.sim.reset(START_LEAN_DEG.to_radians());
+        self.history.clear();
+        self.next_sample = 0.0;
+        self.next_gust = GUST_PERIOD;
+        self.peak_force = 0.0;
+        self.accumulator = 0.0;
     }
 
     fn handle_input(&mut self, joints: &[Vec2]) {
         let n = self.sim.p.n_links;
         if is_key_pressed(KeyCode::R) {
-            self.sim.reset(0.0175);
-        }
-        if is_key_pressed(KeyCode::Left) {
-            self.sim.apply_push(self.selected, -self.push_strength);
-        }
-        if is_key_pressed(KeyCode::Right) {
-            self.sim.apply_push(self.selected, self.push_strength);
-        }
-        if is_key_pressed(KeyCode::Up) && self.selected < n - 1 {
-            self.selected += 1;
-        }
-        if is_key_pressed(KeyCode::Down) && self.selected > 0 {
-            self.selected -= 1;
-        }
-        if is_key_pressed(KeyCode::Equal) {
-            self.push_strength *= 1.5;
-        }
-        if is_key_pressed(KeyCode::Minus) {
-            self.push_strength /= 1.5;
+            self.reset();
         }
         if is_key_pressed(KeyCode::Space) {
             self.paused = !self.paused;
+        }
+        if is_key_pressed(KeyCode::S) {
+            self.slow_mo = !self.slow_mo;
         }
         if is_key_pressed(KeyCode::G) {
             self.gusts = !self.gusts;
@@ -87,13 +97,20 @@ impl App {
                 _ => 1.0,
             };
         }
-        if is_key_pressed(KeyCode::S) {
-            self.slow_mo = !self.slow_mo;
+        if is_key_pressed(KeyCode::Up) {
+            self.selected = (self.selected + 1).min(n - 1);
         }
-        // click near a joint to select it
+        if is_key_pressed(KeyCode::Down) {
+            self.selected = self.selected.saturating_sub(1);
+        }
+        if is_key_pressed(KeyCode::Equal) || is_key_pressed(KeyCode::KpAdd) {
+            self.push_strength = (self.push_strength * 1.5).min(1e-3);
+        }
+        if is_key_pressed(KeyCode::Minus) || is_key_pressed(KeyCode::KpSubtract) {
+            self.push_strength = (self.push_strength / 1.5).max(1e-9);
+        }
         if is_mouse_button_pressed(MouseButton::Left) {
             let m = Vec2::from(mouse_position());
-            // joints[0] is the cart, joint k is the end of link k-1
             if let Some((i, d)) = joints
                 .iter()
                 .enumerate()
@@ -103,6 +120,14 @@ impl App {
                 && d < 40.0
             {
                 self.selected = i;
+            }
+        }
+        if !self.sim.fallen() {
+            if is_key_pressed(KeyCode::Left) {
+                self.sim.apply_push(self.selected, -self.push_strength);
+            }
+            if is_key_pressed(KeyCode::Right) {
+                self.sim.apply_push(self.selected, self.push_strength);
             }
         }
     }
@@ -122,7 +147,7 @@ impl App {
                 let sign = if rand::gen_range(0, 2) == 0 { -1.0 } else { 1.0 };
                 let mag = self.push_strength * rand::gen_range(0.4, 1.0);
                 self.sim.apply_push(link, sign * mag);
-                self.next_gust = self.sim.t + 3.0;
+                self.next_gust = self.sim.t + GUST_PERIOD;
             }
             self.sim.step();
             self.peak_force = self.peak_force.max(self.sim.u.abs());
@@ -243,7 +268,14 @@ impl App {
         line(&format!("motor force = {:+7.2} N   (limit {:.0} N, peak {:.1} N)", sim.u, sim.max_force, self.peak_force), TEXT);
         line(&format!("max link tilt = {:.3} deg", sim.max_abs_angle().to_degrees()), TEXT);
         line(
-            &format!("selected link {}   push = {}", self.selected + 1, fmt_force(self.push_strength)),
+            &format!(
+                "selected link {} ({:.0} cm, {:.2} kg)   push = {} for {:.0} ms",
+                self.selected + 1,
+                sim.p.link_len[self.selected] * 100.0,
+                sim.p.link_mass[self.selected],
+                fmt_force(self.push_strength),
+                PUSH_DURATION * 1000.0
+            ),
             SELECTED,
         );
         if self.gusts {
