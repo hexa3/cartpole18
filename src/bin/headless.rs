@@ -2,7 +2,7 @@
 use cartpole18::sim::{Sim, CTRL_DT};
 
 fn main() {
-    let push: f64 = std::env::args().nth(1).map_or(1e-6, |a| a.parse().unwrap());
+    let push: f64 = std::env::args().nth(1).map_or(1e-6, |a| a.parse().expect("push force in N"));
     let mut sim = Sim::new();
     let n = sim.p.n_links;
     println!(

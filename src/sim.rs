@@ -74,3 +74,9 @@ impl Sim {
         !self.s.iter().all(|v| v.is_finite()) || self.max_abs_angle() > 0.5
     }
 }
+
+impl Default for Sim {
+    fn default() -> Self {
+        Self::new()
+    }
+}
