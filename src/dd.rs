@@ -9,12 +9,14 @@ pub struct DD {
     pub lo: f64,
 }
 
+#[inline]
 fn two_sum(a: f64, b: f64) -> (f64, f64) {
     let s = a + b;
     let bb = s - a;
     (s, (a - (s - bb)) + (b - bb))
 }
 
+#[inline]
 fn quick_two_sum(a: f64, b: f64) -> (f64, f64) {
     let s = a + b;
     (s, b - (s - a))
@@ -113,11 +115,17 @@ impl Mat {
     }
 
     pub fn mul(&self, o: &Mat) -> Mat {
+        assert_eq!(self.cols, o.rows);
         let mut r = Mat::zeros(self.rows, o.cols);
+        // lots of zeros in these matrices, skip them
         for i in 0..self.rows {
-            for j in 0..o.cols {
-                for k in 0..self.cols {
-                    r[(i, j)] = r[(i, j)] + self[(i, k)] * o[(k, j)];
+            for k in 0..self.cols {
+                let a = self[(i, k)];
+                if a.hi == 0.0 {
+                    continue;
+                }
+                for j in 0..o.cols {
+                    r[(i, j)] = r[(i, j)] + a * o[(k, j)];
                 }
             }
         }
@@ -125,27 +133,18 @@ impl Mat {
     }
 
     pub fn add(&self, o: &Mat) -> Mat {
-        let mut r = self.clone();
-        for i in 0..self.d.len() {
-            r.d[i] = self.d[i] + o.d[i];
-        }
-        r
+        let d = self.d.iter().zip(&o.d).map(|(a, b)| *a + *b).collect();
+        Mat { rows: self.rows, cols: self.cols, d }
     }
 
     pub fn sub(&self, o: &Mat) -> Mat {
-        let mut r = self.clone();
-        for i in 0..self.d.len() {
-            r.d[i] = self.d[i] - o.d[i];
-        }
-        r
+        let d = self.d.iter().zip(&o.d).map(|(a, b)| *a - *b).collect();
+        Mat { rows: self.rows, cols: self.cols, d }
     }
 
     pub fn scale(&self, s: DD) -> Mat {
-        let mut r = self.clone();
-        for i in 0..self.d.len() {
-            r.d[i] = self.d[i] * s;
-        }
-        r
+        let d = self.d.iter().map(|a| *a * s).collect();
+        Mat { rows: self.rows, cols: self.cols, d }
     }
 
     pub fn symmetrize(&self) -> Mat {
@@ -154,17 +153,9 @@ impl Mat {
 
     // biggest row sum
     pub fn norm_inf(&self) -> f64 {
-        let mut best = 0.0;
-        for i in 0..self.rows {
-            let mut sum = 0.0;
-            for j in 0..self.cols {
-                sum += self[(i, j)].hi.abs();
-            }
-            if sum > best {
-                best = sum;
-            }
-        }
-        best
+        (0..self.rows)
+            .map(|i| (0..self.cols).map(|j| self[(i, j)].hi.abs()).sum::<f64>())
+            .fold(0.0, f64::max)
     }
 
     // solve self * x = b, gaussian elimination
