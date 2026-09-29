@@ -1,3 +1,18 @@
+//! Interactive viewer: an 18-link inverted pendulum balanced on a cart by a
+//! single linear motor under LQR control.
+//!
+//! Controls:
+//! ```text
+//!   ← / →      push the selected link left / right (50 ms pulse)
+//!   ↑ / ↓      select link (or click a joint)
+//!   + / -      push strength
+//!   G          toggle random gusts
+//!   V          bend exaggeration (×1 / ×5 / ×20) — drawing only
+//!   S          slow motion
+//!   Space      pause
+//!   R          reset (chain leaning 1°)
+//! ```
+
 use cartpole18::sim::{Sim, CTRL_DT, PUSH_DURATION};
 use macroquad::prelude::*;
 use std::collections::VecDeque;
@@ -38,7 +53,7 @@ struct App {
     paused: bool,
     accumulator: f64,
     view_x: f64,
-    // (motor force, max tilt) for the charts
+    /// (motor force, max |θ|) samples for the strip charts
     history: VecDeque<(f64, f64)>,
     next_sample: f64,
     peak_force: f64,
@@ -137,11 +152,9 @@ impl App {
             return;
         }
         let speed = if self.slow_mo { 0.2 } else { 1.0 };
-        // keep leftover time for next frame, and dont try to catch up after a long hitch
         self.accumulator += frame_dt.min(0.05) * speed;
         while self.accumulator >= CTRL_DT {
             self.accumulator -= CTRL_DT;
-            // random push on a random link every few seconds
             if self.gusts && self.sim.t >= self.next_gust && self.sim.push.is_none() {
                 let link = rand::gen_range(0, self.sim.p.n_links);
                 let sign = if rand::gen_range(0, 2) == 0 { -1.0 } else { 1.0 };
@@ -164,13 +177,13 @@ impl App {
         }
     }
 
-    // screen positions of cart and every joint + pixels per metre
+    /// Screen positions of the cart pivot and every joint, plus pixels per metre.
     fn layout(&mut self) -> (Vec<Vec2>, f32, f32) {
         let p = &self.sim.p;
         let total_len: f64 = p.link_len.iter().sum();
         let ground = screen_height() - 110.0;
         let ppm = ((ground - 60.0) as f64 / (total_len * 1.03)) as f32;
-        // camera only follows the cart when it gets near the edge
+        // camera follows the cart only once it wanders off-centre
         let cart_x = self.sim.s[0];
         let half_view = (screen_width() * 0.35 / ppm) as f64;
         if (cart_x - self.view_x).abs() > half_view {
@@ -180,7 +193,6 @@ impl App {
         let to_screen = |x: f64, y: f64| {
             vec2(origin_x + ((x - self.view_x) as f32) * ppm, ground - 18.0 - (y as f32) * ppm)
         };
-        // bends are tiny so they can be exaggerated, only for drawing
         let mut pts = vec![to_screen(cart_x, 0.0)];
         let (mut x, mut y) = (cart_x, 0.0);
         for i in 0..p.n_links {
@@ -196,7 +208,7 @@ impl App {
         clear_background(BG);
         let p = &self.sim.p;
 
-        // rail with ticks every 10 cm
+        // rail with metre ticks
         draw_line(0.0, ground, screen_width(), ground, 3.0, RAIL);
         let origin_x = screen_width() * 0.5;
         let first = (self.view_x - (origin_x / ppm) as f64).floor() as i64;
@@ -213,7 +225,7 @@ impl App {
             }
         }
 
-        // cart and an arrow for the motor force
+        // cart and motor force arrow
         let cart = joints[0];
         draw_rectangle(cart.x - 45.0, cart.y - 4.0, 90.0, 26.0, Color::new(0.22, 0.25, 0.31, 1.0));
         draw_rectangle_lines(cart.x - 45.0, cart.y - 4.0, 90.0, 26.0, 2.0, RAIL);
@@ -222,7 +234,7 @@ impl App {
             draw_arrow(vec2(cart.x, cart.y + 9.0), vec2(cart.x + arrow_len, cart.y + 9.0), MOTOR, 4.0);
         }
 
-        // links, heavier ones drawn thicker
+        // links, thickness growing with link mass
         let m_max = p.link_mass.iter().cloned().fold(0.0, f64::max);
         for i in 0..p.n_links {
             let w = 2.0 + 5.0 * (p.link_mass[i] / m_max) as f32;
@@ -238,7 +250,7 @@ impl App {
         let sel = joints[self.selected + 1];
         draw_circle_lines(sel.x, sel.y, 14.0, 2.0, SELECTED);
 
-        // show the push while its happening
+        // active push
         if let Some((push, _)) = self.sim.push {
             let j = joints[push.link + 1];
             let dir = push.force.signum() as f32;
@@ -334,7 +346,7 @@ fn draw_arrow(from: Vec2, to: Vec2, color: Color, thickness: f32) {
     draw_triangle(to + dir * 6.0, to - dir * 10.0 + side * 8.0, to - dir * 10.0 - side * 8.0, color);
 }
 
-// values are between -1 and 1 (symmetric) or 0 and 1
+/// Values are pre-normalized to [-1, 1] (symmetric) or [0, 1].
 #[allow(clippy::too_many_arguments)]
 fn strip_chart(values: &[f64], x: f32, y: f32, w: f32, h: f32, symmetric: bool, color: Color, label: &str) {
     draw_rectangle(x, y, w, h, Color::new(1.0, 1.0, 1.0, 0.04));
@@ -360,6 +372,6 @@ async fn main() {
         app.advance(get_frame_time() as f64);
         let (joints, ppm, ground) = app.layout();
         app.draw(&joints, ppm, ground);
-        next_frame().await
+        next_frame().await;
     }
 }

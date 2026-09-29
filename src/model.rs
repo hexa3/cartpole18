@@ -1,5 +1,11 @@
-// physics for cart + n link pendulum
-// state s = [x, th1..thN, v, w1..wN], angles from upright
+//! Nonlinear dynamics of a cart carrying an N-link inverted pendulum chain.
+//!
+//! Generalized coordinates: q = [x, θ1, …, θN]
+//!   x  – cart position (m), positive to the right
+//!   θi – absolute angle of link i measured from the upward vertical (rad),
+//!        positive clockwise (tip moves toward +x)
+//! Each link is massless with a point mass at its outer end.
+//! The only actuator is a horizontal force on the cart (the linear motor).
 
 use nalgebra::{DMatrix, DVector};
 
@@ -10,7 +16,9 @@ pub struct Params {
     pub link_mass: Vec<f64>,
     pub link_len: Vec<f64>,
     pub g: f64,
+    /// viscous friction on the cart rail (N·s/m)
     pub cart_damping: f64,
+    /// viscous friction in every joint (N·m·s/rad)
     pub joint_damping: f64,
 }
 
@@ -27,8 +35,11 @@ impl Params {
         }
     }
 
-    // links get bigger going up: link i is l0*ratio^i long and m0*ratio^i heavy.
-    // uniform 18 links needs crazy gains (1e14) and any tiny push knocks it over
+    /// Chain whose links grow geometrically from the cart upward: link i has
+    /// length `l0·ratioⁱ` and mass `m0·ratioⁱ` (constant mass per unit length).
+    /// A uniform 18-link chain is so poorly controllable from the cart that its
+    /// LQR gains exceed 1e14 and it is knocked over by sub-nano-newton pushes;
+    /// the taper keeps the problem well posed while staying a true 18-link chain.
     pub fn tapered(n: usize, l0: f64, m0: f64, ratio: f64, cart_mass: f64) -> Self {
         let mut p = Self::uniform(n, l0, m0, cart_mass);
         for i in 0..n {
@@ -46,7 +57,7 @@ impl Params {
         2 * self.dof()
     }
 
-    // mass of everything from link i upwards
+    /// μ_i = sum of the masses from link i outward (0-based link index).
     fn tail_masses(&self) -> Vec<f64> {
         let mut mu = vec![0.0; self.n_links];
         let mut acc = 0.0;
@@ -57,6 +68,7 @@ impl Params {
         mu
     }
 
+    /// Cartesian positions of the cart pivot followed by each link's end point.
     pub fn joint_positions(&self, s: &DVector<f64>) -> Vec<(f64, f64)> {
         let mut pts = Vec::with_capacity(self.n_links + 1);
         let (mut px, mut py) = (s[0], 0.0);
@@ -71,13 +83,14 @@ impl Params {
     }
 }
 
-// sideways push on the mass at the end of `link`
-#[derive(Clone, Copy, Debug)]
+/// A horizontal external push applied to the point mass at the end of `link`.
+#[derive(Clone, Copy, Debug, Default)]
 pub struct Push {
     pub link: usize,
     pub force: f64,
 }
 
+/// State derivative ṡ = f(s, u, push), with s = [q; q̇].
 pub fn deriv(p: &Params, s: &DVector<f64>, u: f64, push: Option<Push>) -> DVector<f64> {
     let n = p.n_links;
     let d = p.dof();
@@ -107,7 +120,7 @@ pub fn deriv(p: &Params, s: &DVector<f64>, u: f64, push: Option<Push>) -> DVecto
         }
         rhs[1 + i] += mu[i] * p.g * l[i] * th(i).sin();
 
-        // joint friction works on the relative rates
+        // joint friction acts on relative joint rates
         let below = if i == 0 { 0.0 } else { om(i - 1) };
         rhs[1 + i] -= p.joint_damping * (om(i) - below);
         if i + 1 < n {
@@ -116,14 +129,15 @@ pub fn deriv(p: &Params, s: &DVector<f64>, u: f64, push: Option<Push>) -> DVecto
     }
 
     if let Some(push) = push {
-        // virtual work of the push force
+        // virtual work of a horizontal force at mass `link`
         rhs[0] += push.force;
         for i in 0..=push.link.min(n - 1) {
             rhs[1 + i] += push.force * l[i] * th(i).cos();
         }
     }
 
-    // M should always be positive definite, if not the sim already blew up
+    // M is symmetric positive definite for any finite state; a failed
+    // factorization means the state has already blown up.
     let acc = match m.cholesky() {
         Some(ch) => ch.solve(&rhs),
         None => DVector::from_element(d, f64::NAN),

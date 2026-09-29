@@ -1,4 +1,5 @@
-// run the sim without a window and push it around
+//! Headless check of the default 18-link machine: start leaning 1°, then take
+//! pushes on the top, middle, bottom and upper-middle links.
 use cartpole18::sim::{Sim, CTRL_DT};
 
 fn main() {

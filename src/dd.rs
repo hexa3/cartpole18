@@ -1,5 +1,6 @@
-// double-double numbers, f64 isnt precise enough for 18 links
-// a number is hi + lo where lo is the rounding error of hi
+//! Double-double arithmetic (~32 significant digits) and a minimal dense
+//! matrix type. Used only for the offline LQR design, where the 18-link chain
+//! is far too ill-conditioned for plain f64.
 
 use std::ops::{Add, Div, Mul, Neg, Sub};
 
@@ -28,6 +29,10 @@ impl DD {
 
     pub fn new(x: f64) -> Self {
         DD { hi: x, lo: 0.0 }
+    }
+
+    pub fn abs(self) -> Self {
+        if self.hi < 0.0 { -self } else { self }
     }
 
     pub fn to_f64(self) -> f64 {
@@ -83,7 +88,7 @@ impl Div for DD {
     }
 }
 
-// matrix of DD, stored row by row
+/// Row-major dense matrix of double-doubles.
 #[derive(Clone, Debug)]
 pub struct Mat {
     pub rows: usize,
@@ -117,7 +122,6 @@ impl Mat {
     pub fn mul(&self, o: &Mat) -> Mat {
         assert_eq!(self.cols, o.rows);
         let mut r = Mat::zeros(self.rows, o.cols);
-        // lots of zeros in these matrices, skip them
         for i in 0..self.rows {
             for k in 0..self.cols {
                 let a = self[(i, k)];
@@ -151,21 +155,20 @@ impl Mat {
         self.add(&self.transpose()).scale(DD::new(0.5))
     }
 
-    // biggest row sum
+    /// Infinity norm (max absolute row sum), as f64.
     pub fn norm_inf(&self) -> f64 {
         (0..self.rows)
             .map(|i| (0..self.cols).map(|j| self[(i, j)].hi.abs()).sum::<f64>())
             .fold(0.0, f64::max)
     }
 
-    // solve self * x = b, gaussian elimination
+    /// Solve self * X = b with partially pivoted Gaussian elimination.
     pub fn solve(&self, b: &Mat) -> Mat {
         let n = self.rows;
         assert_eq!(n, self.cols);
         let mut a = self.clone();
         let mut x = b.clone();
         for col in 0..n {
-            // pick the biggest pivot so we never divide by ~0
             let piv = (col..n)
                 .max_by(|&i, &j| a[(i, col)].hi.abs().total_cmp(&a[(j, col)].hi.abs()))
                 .unwrap();
@@ -192,7 +195,6 @@ impl Mat {
                 }
             }
         }
-        // back substitution
         for col in (0..n).rev() {
             for j in 0..x.cols {
                 let mut s = x[(col, j)];
