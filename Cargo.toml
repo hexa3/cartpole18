@@ -2,6 +2,7 @@
 name = "cartpole18"
 version = "0.1.0"
 edition = "2024"
+description = "18-link inverted pendulum balanced on a cart by one linear motor (LQR)"
 
 [dependencies]
 macroquad = "0.4"

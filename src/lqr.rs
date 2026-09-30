@@ -1,10 +1,16 @@
-// lqr controller
+//! Discrete-time LQR for the cart + N-link chain.
+//!
+//! The upright linearization is formed analytically, discretized with a
+//! zero-order hold, and the discrete Riccati equation is solved with the
+//! structured doubling algorithm — all in double-double precision, because
+//! the gains of an 18-link chain span many orders of magnitude and plain f64
+//! loses the stabilizing solution.
+
 use crate::dd::{Mat, DD};
 use crate::model::Params;
 use nalgebra::DVector;
 
-// exact linearization around upright: sdot = A s + B u
-// (finite differences were too noisy for lots of links)
+/// Exact linearization about the upright equilibrium: ṡ = A s + B u.
 pub fn linearize(p: &Params) -> (Mat, Mat) {
     let n = p.n_links;
     let d = p.dof();
@@ -27,7 +33,7 @@ pub fn linearize(p: &Params) -> (Mat, Mat) {
         }
     }
 
-    // gravity and damping
+    // generalized "stiffness" (gravity, destabilizing) and damping
     let mut g = Mat::zeros(d, d);
     let mut c = Mat::zeros(d, d);
     c[(0, 0)] = dd(-p.cart_damping);
@@ -64,7 +70,7 @@ pub fn linearize(p: &Params) -> (Mat, Mat) {
     (a, b)
 }
 
-// matrix exponential, scaling and squaring + taylor series
+/// Matrix exponential via scaling and squaring of a Taylor series.
 pub fn expm(m: &Mat) -> Mat {
     let n = m.rows;
     let norm = m.norm_inf();
@@ -82,7 +88,7 @@ pub fn expm(m: &Mat) -> Mat {
     result
 }
 
-// zero order hold discretization (exp of the big block matrix)
+/// Zero-order-hold discretization.
 pub fn c2d(a: &Mat, b: &Mat, dt: f64) -> (Mat, Mat) {
     let n = a.rows;
     let m = b.cols;
@@ -110,8 +116,8 @@ pub fn c2d(a: &Mat, b: &Mat, dt: f64) -> (Mat, Mat) {
     (ad, bd)
 }
 
-// solve the discrete riccati equation with the structured doubling algorithm
-// (way faster than iterating, converges in like 30 steps)
+/// Stabilizing solution of the discrete algebraic Riccati equation for a
+/// single input with weight r, via the structured doubling algorithm.
 pub fn dare(a: &Mat, b: &Mat, q: &Mat, r: f64) -> Mat {
     let id = Mat::identity(a.rows);
     let mut ak = a.clone();
@@ -135,7 +141,7 @@ pub fn dare(a: &Mat, b: &Mat, q: &Mat, r: f64) -> Mat {
     hk
 }
 
-// spectral radius by squaring the matrix a lot: rho = lim |A^k|^(1/k)
+/// Spectral radius estimate via repeated squaring: ρ = lim ‖Aᵏ‖^(1/k).
 pub fn spectral_radius(a: &Mat) -> f64 {
     let mut m = a.clone();
     let mut log_scale = 0.0;
@@ -152,32 +158,30 @@ pub fn spectral_radius(a: &Mat) -> f64 {
 pub struct Lqr {
     pub k: DVector<f64>,
     pub dt: f64,
+    /// spectral radius of the designed discrete closed loop (must be < 1)
     pub closed_loop_radius: f64,
 }
 
 impl Lqr {
-    // q_diag = weights for [x, th1..thN, v, w1..wN]
+    /// `q_diag` holds the state weights for [x, θ1..θN, ẋ, θ̇1..θ̇N].
     pub fn design(p: &Params, q_diag: &[f64], r: f64, dt: f64) -> Self {
         let (a, b) = linearize(p);
         let (ad, bd) = c2d(&a, &b, dt);
-        let n = ad.rows;
-
-        let mut q = Mat::zeros(n, n);
+        let mut q = Mat::zeros(a.rows, a.rows);
         for (i, w) in q_diag.iter().enumerate() {
             q[(i, i)] = DD::new(*w);
         }
-
         let pm = dare(&ad, &bd, &q, r);
-
         let btp = bd.transpose().mul(&pm);
-        let btpb = btp.mul(&bd)[(0, 0)] + DD::new(r);
-        let k_row = btp.mul(&ad).scale(DD::ONE / btpb);
+        let denom = DD::new(r) + btp.mul(&bd)[(0, 0)];
+        let k_row = btp.mul(&ad).scale(DD::ONE / denom);
         let acl = ad.sub(&bd.mul(&k_row));
         let closed_loop_radius = spectral_radius(&acl);
-        let k = DVector::from_iterator(n, k_row.d.iter().map(|v| v.to_f64()));
-        Lqr { k, dt, closed_loop_radius }
+        let k = DVector::from_iterator(k_row.cols, k_row.d.iter().map(|v| v.to_f64()));
+        Self { k, dt, closed_loop_radius }
     }
 
+    /// u = -K s
     pub fn control(&self, s: &DVector<f64>) -> f64 {
         -self.k.dot(s)
     }
